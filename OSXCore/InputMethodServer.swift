@@ -29,7 +29,6 @@ class IOKitty {
   private var defaultCapsLockState: Bool = false
   var capsLockDate: Date?
   var rollback: (() -> Void)?
-  var rightKeyPressed = false
 
   init?() {
     guard let _service = SIOService(name: kIOHIDSystemClass) else {
@@ -48,7 +47,7 @@ class IOKitty {
 
     manager = IOHIDManager.create()
     manager.setDeviceMatching(page: kHIDPage_GenericDesktop, usage: kHIDUsage_GD_Keyboard)
-    manager.setInputValueMatching(min: kHIDUsage_KeyboardCapsLock, max: kHIDUsage_KeyboardRightGUI)
+    manager.setInputValueMatching(min: kHIDUsage_KeyboardCapsLock, max: kHIDUsage_KeyboardCapsLock)
 
     let _self = Unmanaged.passUnretained(self)
     // Set input value callback
@@ -56,59 +55,29 @@ class IOKitty {
       {
         inContext, _, _, value in
         let usage = Int(value.element.usage)
-        guard
-          usage == kHIDUsage_KeyboardCapsLock
-            || (usage >= kHIDUsage_KeyboardRightControl && usage <= kHIDUsage_KeyboardRightGUI)
-        else {
-          return
-        }
-        guard
+        guard usage == kHIDUsage_KeyboardCapsLock,
           Configuration.shared.enableCapslockToToggleInputMode
-            || Configuration.shared.rightToggleKey > 0
-        else {
-          return
-        }
+        else { return }
         guard let inContext = inContext else {
           dlog(true, "IOKit callback inContext is nil - impossible")
           return
         }
 
         let pressed = value.integerValue > 0
-        switch usage {
-        case kHIDUsage_KeyboardCapsLock:
-          guard Configuration.shared.enableCapslockToToggleInputMode else {
-            return
-          }
-          dlog(debugIOKitEvent, "caps lock pressed: \(pressed)")
-          let _self = Unmanaged<IOKitty>.fromOpaque(inContext).takeUnretainedValue()
-          if pressed {
-            _self.capsLockDate = Date()
-            dlog(debugIOKitEvent, "caps lock pressed set in context")
+        let state = Unmanaged<IOKitty>.fromOpaque(inContext).takeUnretainedValue()
+        if pressed {
+          state.capsLockDate = Date()
+        } else {
+          if state.defaultCapsLockState || (state.capsLockDate != nil && !state.capsLockTriggered) {
+            state.defaultCapsLockState.toggle()
+            state.rollback?()
           } else {
-            if _self.defaultCapsLockState || (_self.capsLockDate != nil && !_self.capsLockTriggered)
-            {
-              // long pressed
-              _self.defaultCapsLockState = !_self.defaultCapsLockState
-              _self.rollback?()
-              _self.rollback = nil
-            } else {
-              // short pressed
-              _ = _self.connect.setModifierLock(
-                selector: .capsLock, state: _self.defaultCapsLockState)
-              _self.capsLockDate = nil
-            }
+            _ = state.connect.setModifierLock(
+              selector: .capsLock, state: state.defaultCapsLockState)
           }
-        case Configuration.shared.rightToggleKey:
-          dlog(debugIOKitEvent, "right toggle key pressed: \(pressed)")
-          let _self = Unmanaged<IOKitty>.fromOpaque(inContext).takeUnretainedValue()
-          if pressed {
-            _self.rightKeyPressed = true
-            dlog(debugIOKitEvent, "right toggle key pressed set in context")
-          }
-        default:
-          break
+          state.rollback = nil
+          state.capsLockDate = nil
         }
-        // NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: .capsLock, timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!
       }, context: _self.toOpaque())
 
     manager.schedule(runloop: .current, mode: .default)
@@ -135,13 +104,6 @@ class IOKitty {
     return interval < 0.5
   }
 
-  func resolveRightKeyPressed() -> Bool {
-    if !rightKeyPressed {
-      return false
-    }
-    rightKeyPressed = false
-    return true
-  }
 }
 
 //! @brief  공통적인 OSX의 입력기 구조를 다룬다.
@@ -159,7 +121,7 @@ public class InputMethodServer {
   //! @property
   let candidates: IMKCandidates
   //! @brief  입력기가 inputText: 문맥에 있는지 여부를 저장
-  let io: IOKitty
+  let io: IOKitty?
 
   convenience init() {
     let bundle = Bundle.main
@@ -182,7 +144,7 @@ public class InputMethodServer {
     candidates = IMKCandidates(server: server, panelType: kIMKSingleColumnScrollingCandidatePanel)
     // candidates.setSelectionKeysKeylayout(TISInputSource.currentKeyboardLayout())
 
-    io = IOKitty()!
+    io = IOKitty()
     dlog(debugInputServer, "\t%@", description)
   }
 

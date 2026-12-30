@@ -93,6 +93,7 @@
 		388186AA21EB3D61004B7FDB /* TISInputSource.m in Sources */ = {isa = PBXBuildFile; fileRef = 38EE977A1A00148D00AD19B8 /* TISInputSource.m */; };
 		388186AB21EB3E72004B7FDB /* Configuration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38C2AE4C208795E700FE211A /* Configuration.swift */; };
 		388186AC21EB3FDD004B7FDB /* Debug.swift in Sources */ = {isa = PBXBuildFile; fileRef = 381DB19A21678B74005A37B9 /* Debug.swift */; };
+		FA112233445566778899AA01 /* LayoutTransitions.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA112233445566778899BB01 /* LayoutTransitions.swift */; };
 		388186B121EB453E004B7FDB /* InputController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5BB72CC214A788100E35558 /* InputController.swift */; };
 		388186B521EB4E98004B7FDB /* MockApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 388186B321EB4E4C004B7FDB /* MockApp.swift */; };
 		388186BA21EB72F7004B7FDB /* MockInputClient.m in Sources */ = {isa = PBXBuildFile; fileRef = 3881866221EB239E004B7FDB /* MockInputClient.m */; };
@@ -115,6 +116,7 @@
 		80983E8022AE2A7000A69C08 /* UpdateManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3831983B21DB744900E20D78 /* UpdateManager.swift */; };
 		80A02B24217E1AA90018E658 /* hangul-keyboard-2y-full.xml in Copy Keyboards Files */ = {isa = PBXBuildFile; fileRef = 80A02B22217E1AA90018E658 /* hangul-keyboard-2y-full.xml */; };
 		80A02B25217E1AA90018E658 /* hangul-keyboard-2-full.xml in Copy Keyboards Files */ = {isa = PBXBuildFile; fileRef = 80A02B23217E1AA90018E658 /* hangul-keyboard-2-full.xml */; };
+		FA112233445566778899AA02 /* CompositionRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA112233445566778899BB02 /* CompositionRegressionTests.swift */; };
 		A34E20012168B21B00B12476 /* GureumTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3BAAE062160C6970076C66D /* GureumTests.swift */; };
 		A34E2025216ADBEC00B12476 /* emoji.txt in Copy Hanja Files */ = {isa = PBXBuildFile; fileRef = A34E2024216ADBEC00B12476 /* emoji.txt */; };
 		A36A435B216F86780052BE12 /* emoji_ko.txt in Copy Hanja Files */ = {isa = PBXBuildFile; fileRef = A36A4358216F86780052BE12 /* emoji_ko.txt */; };
@@ -384,11 +386,13 @@
 		871B807B2153DDFA0013EE69 /* InputMethodServer.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = InputMethodServer.swift; sourceTree = "<group>"; };
 		A34E2024216ADBEC00B12476 /* emoji.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = emoji.txt; sourceTree = "<group>"; };
 		A36A4358216F86780052BE12 /* emoji_ko.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = emoji_ko.txt; sourceTree = "<group>"; };
+		FA112233445566778899BB02 /* CompositionRegressionTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CompositionRegressionTests.swift; sourceTree = "<group>"; };
 		A3BAAE062160C6970076C66D /* GureumTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = GureumTests.swift; sourceTree = "<group>"; };
 		CE21AE05280B068B00B54371 /* TISInputSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TISInputSource.swift; sourceTree = "<group>"; };
 		CE31CC0C28109B95004659B0 /* GoogleService-Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 		E54B8381214299EB00527218 /* GureumComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GureumComposer.swift; sourceTree = "<group>"; };
 		E5A0EA092139098800D4AD69 /* GureumAppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GureumAppDelegate.swift; sourceTree = "<group>"; };
+		FA112233445566778899BB01 /* LayoutTransitions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutTransitions.swift; sourceTree = "<group>"; };
 		E5BB72CC214A788100E35558 /* InputController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputController.swift; sourceTree = "<group>"; };
 		E5D234EE2141260E00595FA0 /* GureumApplicationDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GureumApplicationDelegate.swift; sourceTree = "<group>"; };
 		E5ED2DE3213030B700BD9B13 /* GureumMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GureumMenu.swift; sourceTree = "<group>"; };
@@ -594,6 +598,7 @@
 				38C2AE4C208795E700FE211A /* Configuration.swift */,
 				38B9550D22A833E900A9D6E1 /* SystemConfigurationWatcher.swift */,
 				38AC8D49217C4EDA00E4B332 /* InputReceiver.swift */,
+				FA112233445566778899BB01 /* LayoutTransitions.swift */,
 				E5BB72CC214A788100E35558 /* InputController.swift */,
 				871B807B2153DDFA0013EE69 /* InputMethodServer.swift */,
 				389289BC217B331B00F94F2C /* Composer.swift */,
@@ -662,6 +667,7 @@
 		38BFE7FD18B45419004B2B2E /* GureumTests */ = {
 			isa = PBXGroup;
 			children = (
+				FA112233445566778899BB02 /* CompositionRegressionTests.swift */,
 				A3BAAE062160C6970076C66D /* GureumTests.swift */,
 				388186B321EB4E4C004B7FDB /* MockApp.swift */,
 				3881866121EB239D004B7FDB /* MockInputClient.h */,
@@ -1118,6 +1124,7 @@
 				19E257A42327412500952E64 /* KeyCode.swift in Sources */,
 				3881868821EB2D8D004B7FDB /* GureumApplicationDelegate.swift in Sources */,
 				3881869321EB2DC0004B7FDB /* Configuration.swift in Sources */,
+				FA112233445566778899AA01 /* LayoutTransitions.swift in Sources */,
 				388186B121EB453E004B7FDB /* InputController.swift in Sources */,
 				19136D73234090AA00A0BF3C /* SearchComposer.swift in Sources */,
 				38B9551022A833E900A9D6E1 /* SystemConfigurationWatcher.swift in Sources */,
@@ -1133,6 +1140,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				FA112233445566778899AA02 /* CompositionRegressionTests.swift in Sources */,
 				A34E20012168B21B00B12476 /* GureumTests.swift in Sources */,
 				388186B521EB4E98004B7FDB /* MockApp.swift in Sources */,
 				3881866421EB23F3004B7FDB /* MockInputClient.m in Sources */,

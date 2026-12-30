@@ -59,6 +59,12 @@ public enum UpdateMode {
 
 /// 입력기의 환경 설정을 담당하는 오브젝트.
 public class Configuration: UserDefaults {
+  // Deliberately outside the range of HID usages. F18 is opt-in.
+  public static let dedicatedF18 = -18
+  public var protectShiftSpace: Bool {
+    get { bool(forKey: "ProtectShiftSpace") }
+    set { set(newValue, forKey: "ProtectShiftSpace") }
+  }
   public static let sharedSuiteName = "org.youknowone.Gureum"
   public static var shared = Configuration()
 

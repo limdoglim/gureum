@@ -16,7 +16,9 @@ public class InputReceiver: InputTextDelegate {
   var composer = GureumComposer()
   weak var controller: InputController!
   var inputting: Bool = false
-  var hasSelectionRange: Bool = false
+  // Only an editor which previously reported a mark can tell us it has ended it.
+  // Some IMK clients never implement document access.
+  private var editorDisplayedHangul = false
 
   init(
     server: IMKServer, delegate: Any!, client: IMKTextInput & IMKUnicodeTextInput,
@@ -44,7 +46,10 @@ public class InputReceiver: InputTextDelegate {
       return InputResult(processed: false, action: .commit)
     }
 
-    if string == nil, !flags.contains(.option) {
+    // A hardware Backspace may have no characters. Let libhangul remove a jamo
+    // before deciding whether the application needs to delete anything.
+    let hangulDelete = keyCode == .delete && composer.delegate is HangulComposer
+    if string == nil, !flags.contains(.option), !hangulDelete {
       return InputResult(processed: false, action: .commit)
     }
 
@@ -62,17 +67,6 @@ public class InputReceiver: InputTextDelegate {
     modifiers flags: NSEvent.ModifierFlags,
     client sender: IMKTextInput & IMKUnicodeTextInput
   ) -> InputResult {
-    let selected = sender.selectedRange()
-    let marked = sender.markedRange()
-    if selected.location != marked.location {
-      //            dlog(debugLogging, "MISMATCHING: \(selected) \(marked)")
-      //            cancelComposition()
-      //            sender.setMarkedText("", selectionRange: NSRange(location: 0, length: 0), replacementRange: NSRange(location: selected.location, length: 0))
-      //
-      //            // commitComposition(sender)
-      //            marked = selected
-    }
-
     // 입력기용 특수 커맨드 처리
     if let command = composer.filterCommand(keyCode: keyCode, modifiers: flags, client: sender) {
       let result = input(event: command, client: sender)
@@ -86,37 +80,40 @@ public class InputReceiver: InputTextDelegate {
       string?.replacingOccurrences(of: "\n", with: "\\n") ?? "(nil)", keyCode.rawValue,
       flags.rawValue)
 
+    reconcileComposition(with: sender)
+    let wasInputting = inputting
+    inputting = true
+    defer { inputting = wasInputting }
+
     let hadComposedString = !_internalComposedString.isEmpty
     let result = input2(text: string, keyCode: keyCode, modifiers: flags, client: sender)
 
     // 합성 후보가 있다면 보여준다
     InputMethodServer.shared.showOrHideCandidates(controller: controller)
 
-    inputting = true
-
     if result.action != .none {
-      cancelComposition()
+      // Flush the engine only. IMK cancelComposition also writes originalString
+      // to the document, which would be empty after flushing the engine.
+      cancelCompositionEvent()
     }
 
-    let commited = commitCompositionEvent(sender)  // 조합 된 문자 반영
-    if result.action == .commit {
-      return result
+    let committed = commitCompositionEvent(sender)
+    // A commit already replaces the mark. Only send an empty update when the
+    // engine consumed a deletion that removed the last composing character.
+    if !_internalComposedString.isEmpty || (hadComposedString && !committed && result.processed) {
+      updateComposition()
     }
-    let hasComposedString = !_internalComposedString.isEmpty
-    let selectionRange = controller.selectionRange()
-    hasSelectionRange = selectionRange.location != NSNotFound && selectionRange.length > 0
-    if commited || controller.selectionRange().length > 0 || hadComposedString || hasComposedString
-    {
-      updateComposition()  // 조합 중인 문자 반영
-    }
-
-    inputting = false
 
     dlog(debugInputReceiver, "*** End of Input handling ***")
     return result
   }
 
   func input(event: InputEvent, client sender: IMKTextInput & IMKUnicodeTextInput) -> InputResult {
+    reconcileComposition(with: sender)
+    let wasInputting = inputting
+    inputting = true
+    defer { inputting = wasInputting }
+
     switch event {
     case .changeLayout(let layout, let processed):
       let innerLayout =
@@ -125,21 +122,18 @@ public class InputReceiver: InputTextDelegate {
       // 합성 후보가 있다면 보여준다
       InputMethodServer.shared.showOrHideCandidates(controller: controller)
 
-      inputting = true
-
       if result.action != .none {
-        cancelComposition()
         if result.action != .cancel {
+          // changeLayout has already flushed the previous composer into its queue.
           commitCompositionEvent(sender)
           if case .layout(let mode) = result.action, layout != .toggleByCapsLock {
-            (sender as IMKTextInput).selectMode(mode)
+            controller.requestMode(mode, client: sender)
           }
         } else {
+          cancelCompositionEvent()
           updateComposition()  // 조합 중인 문자 반영
         }
       }
-
-      inputting = false
 
       return processed ? .processed : .notProcessed
     }
@@ -157,11 +151,40 @@ extension InputReceiver {  // IMKServerInput
   func updateComposition() {
     dlog(debugLogging, "LOGGING::EVENT::UPDATE-INTERNAL")
     controller.updateComposition()
+    editorDisplayedHangul =
+      composer.delegate is HangulComposer && !_internalComposedString.isEmpty
+      && Self.validMark(inputClient.markedRange())
   }
 
-  func cancelComposition() {
-    dlog(debugLogging, "LOGGING::EVENT::CANCEL-INTERNAL")
-    controller.cancelComposition()
+  private static func validMark(_ range: NSRange) -> Bool {
+    range.location >= 0 && range.location != NSNotFound && range.length > 0
+      && range.length < NSNotFound - range.location
+  }
+
+  private func reconcileComposition(with sender: IMKTextInput & IMKUnicodeTextInput) {
+    guard !inputting, editorDisplayedHangul, composer.delegate is HangulComposer else { return }
+    let mark = sender.markedRange()
+    // NSTextInputClient reports {NSNotFound, 0} after unmarking. A text field
+    // can do this itself before a late commit/focus callback. Its text is now
+    // authoritative: don't insert the old syllable over a new selection.
+    // {NSNotFound, NSNotFound} means IMK document access is unavailable.
+    guard mark.length == 0,
+      sender.selectedRange().location != NSNotFound
+    else { return }
+    editorDisplayedHangul = false
+    composer.hangulComposer.clearCompositionContext()
+  }
+
+  func markedText() -> NSAttributedString {
+    let string = _internalComposedString
+    let fullRange = NSRange(location: 0, length: string.utf16.count)
+    guard !string.isEmpty else { return NSAttributedString(string: "") }
+    let style = controller.mark(forStyle: kTSMHiliteSelectedRawText, at: fullRange)
+    let attributes =
+      style as? [NSAttributedString.Key: Any] ?? [
+        .underlineStyle: NSUnderlineStyle.single.rawValue
+      ]
+    return NSAttributedString(string: string, attributes: attributes)
   }
 
   // Committing a Composition
@@ -170,6 +193,7 @@ extension InputReceiver {  // IMKServerInput
   func commitCompositionEvent(_ sender: IMKTextInput & IMKUnicodeTextInput) -> Bool {
     dlog(debugLogging, "LOGGING::EVENT::COMMIT")
     if !inputting {
+      reconcileComposition(with: sender)
       // 입력기 외부에서 들어오는 커밋 요청에 대해서는 편집 중인 글자도 커밋한다.
       dlog(
         debugInputController, "-- CANCEL composition because of external commit request from %@",
@@ -189,14 +213,13 @@ extension InputReceiver {  // IMKServerInput
     dlog(
       debugInputReceiver, "** InputController -commitComposition: with sender: %@ / strings: %@",
       sender as! NSObject, commitString)
-    var range = controller.selectionRange()
-    dlog(debugLogging, "LOGGING::COMMIT::%lu:%lu:%@", range.location, range.length, commitString)
-    // NSLog("range1 \(range)")글
-    if range.length == 0 {
-      range = NSRange(location: NSNotFound, length: 0)
-    }
-    // NSLog("commit \(commitString) to \(range)")
-    controller.client().insertText(commitString, replacementRange: range)
+    // IMKInputController.selectionRange() is relative to the composing string,
+    // not a document offset. Replace only the client's actual mark. Otherwise
+    // let the editor apply the insertion at its own selection.
+    editorDisplayedHangul = false
+    let mark = sender.markedRange()
+    let range = Self.validMark(mark) ? mark : NSRange(location: NSNotFound, length: 0)
+    (sender as IMKTextInput).insertText(commitString, replacementRange: range)
 
     InputMethodServer.shared.showOrHideCandidates(controller: controller)
 
@@ -240,10 +263,11 @@ extension InputReceiver {  // IMKServerInput
 
   func candidateSelected(_ candidateString: NSAttributedString) {
     dlog(debugLogging, "LOGGING::CHECK::CANDIDATESELECTED::%@", candidateString)
+    let wasInputting = inputting
     inputting = true
+    defer { inputting = wasInputting }
     composer.candidateSelected(candidateString)
     commitCompositionEvent(inputClient)
-    inputting = false
   }
 
   func candidateSelectionChanged(_ candidateString: NSAttributedString) {
@@ -266,7 +290,7 @@ extension InputReceiver {  // IMKStateSetting
 
   //! @brief 자판 전환을 감지한다.
   func setValue(_ value: Any, forTag tag: Int, client sender: IMKTextInput & IMKUnicodeTextInput) {
-    InputMethodServer.shared.io.capsLockDate = nil
+    InputMethodServer.shared.io?.capsLockDate = nil
     dlog(debugLogging, "LOGGING::EVENT::CHANGE-%lu-%@", tag, value as? String ?? "(nonstring)")
     dlog(
       debugInputController,

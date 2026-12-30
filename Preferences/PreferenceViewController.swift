@@ -96,7 +96,10 @@ final class PreferenceViewController: NSViewController {
     hangulDeferredSymbolCommitButton.state = isOn(configuration.hangulDeferredSymbolCommit)
     hangulForceStrictCombinationRuleButton.state = isOn(
       configuration.hangulForceStrictCombinationRule)
+    rightToggleKeyButton.addItem(withTitle: "전용 F18 (오른쪽 ⌘ 도우미)")
     switch configuration.rightToggleKey {
+    case Configuration.dedicatedF18:
+      rightToggleKeyButton.selectItem(at: 4)
     case kHIDUsage_KeyboardRightGUI:
       rightToggleKeyButton.selectItem(at: 1)
     case kHIDUsage_KeyboardRightAlt:
@@ -256,6 +259,8 @@ final class PreferenceViewController: NSViewController {
         return kHIDUsage_KeyboardRightAlt
       case 3:
         return kHIDUsage_KeyboardRightControl
+      case 4:
+        return Configuration.dedicatedF18
       default:
         return 0
       }

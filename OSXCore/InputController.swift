@@ -50,6 +50,19 @@ public class InputController: IMKInputController {
   var receiver: InputReceiver!
   var lastFlags = NSEvent.ModifierFlags(rawValue: 0)
   var updating = false
+  private var transitions = LayoutTransitions()
+
+  func requestMode(_ mode: String, client: IMKTextInput) {
+    transitions.requested(mode, at: ProcessInfo.processInfo.systemUptime)
+    client.selectMode(mode)
+  }
+
+  private func resetTransitions() {
+    transitions.reset()
+    lastFlags = []
+    InputMethodServer.shared.io?.rollback = nil
+    InputMethodServer.shared.io?.capsLockDate = nil
+  }
 
   override init!(server: IMKServer, delegate: Any!, client inputClient: Any) {
     super.init(server: server, delegate: delegate, client: inputClient)
@@ -147,6 +160,22 @@ extension InputController {  // IMKServerInputHandleEvent
         }
       }
 
+      switch transitions.keyDown(
+        keyCode, flags: event.modifierFlags, repeated: event.isARepeat,
+        configuration: .shared)
+      {
+      case .consume: return true
+      case .toggle:
+        return receiver.input(event: .changeLayout(.toggleByRightKey, true), client: client)
+          .processed
+      case .space:
+        return receiver.input(
+          text: " ", key: .space,
+          modifiers: event.modifierFlags.subtracting(.shift), client: client
+        ).processed
+      case .forward: break
+      }
+
       let result = receiver.input(
         text: event.characters, key: keyCode, modifiers: event.modifierFlags, client: client)
       dlog(debugLogging, "LOGGING::PROCESSED::\(result)")
@@ -160,20 +189,23 @@ extension InputController {  // IMKServerInputHandleEvent
       lastFlags = event.modifierFlags
 
       if changed.contains(.capsLock), Configuration.shared.enableCapslockToToggleInputMode {
-        if InputMethodServer.shared.io.capsLockTriggered {
+        if InputMethodServer.shared.io?.capsLockTriggered == true {
           dlog(debugIOKitEvent, "controller detected capslock to change layout")
           let toggle = { [weak self] in
             _ = self?.receiver.input(event: .changeLayout(.toggleByCapsLock, true), client: client)
           }
           toggle()
-          InputMethodServer.shared.io.rollback = toggle
+          InputMethodServer.shared.io?.rollback = toggle
         } else {
           dlog(debugIOKitEvent, "controller detected capslock")
           (sender as! IMKTextInput).selectMode(receiver.composer.inputMode)
         }
       }
 
-      if InputMethodServer.shared.io.resolveRightKeyPressed() {
+      if transitions.flagsChanged(
+        key: KeyCode(rawValue: Int(event.keyCode)),
+        flags: event.modifierFlags, usage: Configuration.shared.rightToggleKey)
+      {
         let result = receiver.input(event: .changeLayout(.toggleByRightKey, true), client: client)
         dlog(debugIOKitEvent, "controller detected right key")
         return result.processed
@@ -187,6 +219,7 @@ extension InputController {  // IMKServerInputHandleEvent
       return false
     case .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp,
       .rightMouseDragged:
+      resetTransitions()
       commitComposition(sender)
     default:
       dlog(debugSpying, "unhandled event: \(event)")
@@ -205,15 +238,24 @@ extension InputController {  // IMKStateSetting
   //! @brief 자판 전환을 감지한다.
   public override func setValue(_ value: Any, forTag tag: Int, client sender: Any) {
     let client = asClient(sender)
+    if tag == kTextServiceInputModePropertyTag, let mode = value as? String,
+      !transitions.accepts(
+        mode, current: receiver.composer.inputMode,
+        at: ProcessInfo.processInfo.systemUptime)
+    {
+      return
+    }
     receiver.setValue(value, forTag: tag, client: client)
   }
 
   public override func activateServer(_ sender: Any!) {
+    resetTransitions()
     dlog(true, "server activated")
     super.activateServer(sender)
   }
 
   public override func deactivateServer(_ sender: Any!) {
+    resetTransitions()
     dlog(true, "server deactivating")
     if responds(to: #selector(commitComposition(_:))) {
       self.commitComposition(sender)
@@ -228,6 +270,7 @@ extension InputController {  // IMKMouseHandling
     onCharacterIndex _: Int, coordinate _: NSPoint, withModifier _: Int,
     continueTracking _: UnsafeMutablePointer<ObjCBool>!, client sender: Any
   ) -> Bool {
+    resetTransitions()
     dlog(debugLogging, "LOGGING::EVENT::MOUSEDOWN")
     commitComposition(sender)
     return false
@@ -254,7 +297,14 @@ extension InputController {  // IMKServerInput
     dlog(debugLogging, "LOGGING::EVENT::UPDATE-RAW?")
     dlog(debugInputController, "** InputController -updateComposition")
     receiver.updateCompositionEvent()
-    super.updateComposition()
+    let marked = receiver.markedText()
+    if marked.length > 0 {
+      client().setMarkedText(
+        marked, selectionRange: NSRange(location: marked.length, length: 0),
+        replacementRange: replacementRange())
+    } else if client().markedRange().length > 0 {
+      super.updateComposition()
+    }
     dlog(debugInputController, "** InputController -updateComposition ended")
   }
 
@@ -362,11 +412,13 @@ extension InputController {  // IMKServerInput
       receiver.updateCompositionEvent()
 
       let client = receiver.inputClient
-      let composed = composedString(client) as! String
-      let markedRange = client.markedRange()
+      let composed = receiver.markedText()
+      let mark = client.markedRange()
+      guard composed.length > 0 || mark.length > 0 else { return }
+      let markedRange = mark.length > 0 ? mark : client.selectedRange()
       let view = receiver.inputClient as! NSTextView
       view.setMarkedText(
-        composed, selectedRange: NSRange(location: 0, length: composed.count),
+        composed, selectedRange: NSRange(location: composed.length, length: 0),
         replacementRange: markedRange)
     }
 
@@ -416,8 +468,7 @@ extension InputController {  // IMKServerInput
 
     //! @brief 자판 전환을 감지한다.
     public override func setValue(_ value: Any, forTag tag: Int, client sender: Any) {
-      let client = asClient(sender)
-      receiver.setValue(value, forTag: tag, client: client)
+      super.setValue(value, forTag: tag, client: sender)
     }
   }
 #endif
