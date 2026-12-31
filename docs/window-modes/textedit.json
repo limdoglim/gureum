@@ -532,5 +532,337 @@
       "trials_per_gap_per_direction": 3,
       "using_preview_shortcut_default": true
     }
+  },
+  "163804563829": {
+    "job": "https://github.com/limdoglim/gureum/actions/runs/52906899140/job/163804563829",
+    "arch": "arm64",
+    "version": "1.13.3-preview.1",
+    "report": {
+      "check": {
+        "accessibility": true,
+        "gureum_han2_enabled": true,
+        "gureum_qwerty_enabled": true,
+        "gureum_shortcut_matches": true,
+        "last_layouts_match": true,
+        "post_events": true,
+        "qwerty_selected": true,
+        "textedit_installed": true,
+        "textedit_not_running": true
+      },
+      "edition": "preview",
+      "format": 1,
+      "mode": "--live",
+      "os": "Version 15.8.3 (Build 24H241)",
+      "protect_shift_space": true,
+      "requested_gaps_ms": [
+        0,
+        5,
+        10,
+        20,
+        50
+      ],
+      "results": [
+        {
+          "actual_gap_us_max": 75315,
+          "actual_gap_us_p50": 73127,
+          "actual_gap_us_p95": 75315,
+          "direction": "en_to_ko",
+          "outcomes": {
+            "exact": 3
+          },
+          "requested_gap_ms": 0,
+          "samples": 3,
+          "text_errors": 0,
+          "wrong_final_mode": 0
+        },
+        {
+          "actual_gap_us_max": 75071,
+          "actual_gap_us_p50": 74697,
+          "actual_gap_us_p95": 75071,
+          "direction": "ko_to_en",
+          "outcomes": {
+            "exact": 3
+          },
+          "requested_gap_ms": 0,
+          "samples": 3,
+          "text_errors": 0,
+          "wrong_final_mode": 0
+        },
+        {
+          "actual_gap_us_max": 63735,
+          "actual_gap_us_p50": 62293,
+          "actual_gap_us_p95": 63735,
+          "direction": "en_to_ko",
+          "outcomes": {
+            "exact": 3
+          },
+          "requested_gap_ms": 5,
+          "samples": 3,
+          "text_errors": 0,
+          "wrong_final_mode": 0
+        },
+        {
+          "actual_gap_us_max": 80613,
+          "actual_gap_us_p50": 64059,
+          "actual_gap_us_p95": 80613,
+          "direction": "ko_to_en",
+          "outcomes": {
+            "exact": 3
+          },
+          "requested_gap_ms": 5,
+          "samples": 3,
+          "text_errors": 0,
+          "wrong_final_mode": 0
+        },
+        {
+          "actual_gap_us_max": 74096,
+          "actual_gap_us_p50": 73284,
+          "actual_gap_us_p95": 74096,
+          "direction": "en_to_ko",
+          "outcomes": {
+            "exact": 3
+          },
+          "requested_gap_ms": 10,
+          "samples": 3,
+          "text_errors": 0,
+          "wrong_final_mode": 0
+        },
+        {
+          "actual_gap_us_max": 72067,
+          "actual_gap_us_p50": 71607,
+          "actual_gap_us_p95": 72067,
+          "direction": "ko_to_en",
+          "outcomes": {
+            "exact": 3
+          },
+          "requested_gap_ms": 10,
+          "samples": 3,
+          "text_errors": 0,
+          "wrong_final_mode": 0
+        },
+        {
+          "actual_gap_us_max": 69053,
+          "actual_gap_us_p50": 53765,
+          "actual_gap_us_p95": 69053,
+          "direction": "en_to_ko",
+          "outcomes": {
+            "exact": 3
+          },
+          "requested_gap_ms": 20,
+          "samples": 3,
+          "text_errors": 0,
+          "wrong_final_mode": 0
+        },
+        {
+          "actual_gap_us_max": 64130,
+          "actual_gap_us_p50": 63005,
+          "actual_gap_us_p95": 64130,
+          "direction": "ko_to_en",
+          "outcomes": {
+            "exact": 3
+          },
+          "requested_gap_ms": 20,
+          "samples": 3,
+          "text_errors": 0,
+          "wrong_final_mode": 0
+        },
+        {
+          "actual_gap_us_max": 65984,
+          "actual_gap_us_p50": 59492,
+          "actual_gap_us_p95": 65984,
+          "direction": "en_to_ko",
+          "outcomes": {
+            "exact": 3
+          },
+          "requested_gap_ms": 50,
+          "samples": 3,
+          "text_errors": 0,
+          "wrong_final_mode": 0
+        },
+        {
+          "actual_gap_us_max": 92488,
+          "actual_gap_us_p50": 80697,
+          "actual_gap_us_p95": 92488,
+          "direction": "ko_to_en",
+          "outcomes": {
+            "exact": 3
+          },
+          "requested_gap_ms": 50,
+          "samples": 3,
+          "text_errors": 0,
+          "wrong_final_mode": 0
+        }
+      ],
+      "status": "passed",
+      "switch": "shift-space",
+      "trials_per_gap_per_direction": 3,
+      "using_preview_shortcut_default": true
+    }
+  },
+  "163794759267": {
+    "job": "https://github.com/limdoglim/gureum/actions/runs/52906899140/job/163794759267",
+    "arch": "arm64",
+    "version": "1.13.3-preview.2",
+    "report": {
+      "check": {
+        "accessibility": true,
+        "gureum_han2_enabled": true,
+        "gureum_qwerty_enabled": true,
+        "gureum_shortcut_matches": true,
+        "last_layouts_match": true,
+        "post_events": true,
+        "qwerty_selected": true,
+        "textedit_installed": true,
+        "textedit_not_running": true
+      },
+      "edition": "preview",
+      "format": 1,
+      "mode": "--live",
+      "os": "Version 15.8.3 (Build 24H241)",
+      "protect_shift_space": true,
+      "requested_gaps_ms": [
+        0,
+        5,
+        10,
+        20,
+        50
+      ],
+      "results": [
+        {
+          "actual_gap_us_max": 68669,
+          "actual_gap_us_p50": 64832,
+          "actual_gap_us_p95": 68669,
+          "direction": "en_to_ko",
+          "outcomes": {
+            "exact": 3
+          },
+          "requested_gap_ms": 0,
+          "samples": 3,
+          "text_errors": 0,
+          "wrong_final_mode": 0
+        },
+        {
+          "actual_gap_us_max": 72270,
+          "actual_gap_us_p50": 71122,
+          "actual_gap_us_p95": 72270,
+          "direction": "ko_to_en",
+          "outcomes": {
+            "exact": 3
+          },
+          "requested_gap_ms": 0,
+          "samples": 3,
+          "text_errors": 0,
+          "wrong_final_mode": 0
+        },
+        {
+          "actual_gap_us_max": 70906,
+          "actual_gap_us_p50": 67823,
+          "actual_gap_us_p95": 70906,
+          "direction": "en_to_ko",
+          "outcomes": {
+            "exact": 3
+          },
+          "requested_gap_ms": 5,
+          "samples": 3,
+          "text_errors": 0,
+          "wrong_final_mode": 0
+        },
+        {
+          "actual_gap_us_max": 86985,
+          "actual_gap_us_p50": 61356,
+          "actual_gap_us_p95": 86985,
+          "direction": "ko_to_en",
+          "outcomes": {
+            "exact": 3
+          },
+          "requested_gap_ms": 5,
+          "samples": 3,
+          "text_errors": 0,
+          "wrong_final_mode": 0
+        },
+        {
+          "actual_gap_us_max": 54982,
+          "actual_gap_us_p50": 51986,
+          "actual_gap_us_p95": 54982,
+          "direction": "en_to_ko",
+          "outcomes": {
+            "exact": 3
+          },
+          "requested_gap_ms": 10,
+          "samples": 3,
+          "text_errors": 0,
+          "wrong_final_mode": 0
+        },
+        {
+          "actual_gap_us_max": 69288,
+          "actual_gap_us_p50": 58293,
+          "actual_gap_us_p95": 69288,
+          "direction": "ko_to_en",
+          "outcomes": {
+            "exact": 3
+          },
+          "requested_gap_ms": 10,
+          "samples": 3,
+          "text_errors": 0,
+          "wrong_final_mode": 0
+        },
+        {
+          "actual_gap_us_max": 60298,
+          "actual_gap_us_p50": 60044,
+          "actual_gap_us_p95": 60298,
+          "direction": "en_to_ko",
+          "outcomes": {
+            "exact": 3
+          },
+          "requested_gap_ms": 20,
+          "samples": 3,
+          "text_errors": 0,
+          "wrong_final_mode": 0
+        },
+        {
+          "actual_gap_us_max": 61398,
+          "actual_gap_us_p50": 60700,
+          "actual_gap_us_p95": 61398,
+          "direction": "ko_to_en",
+          "outcomes": {
+            "exact": 3
+          },
+          "requested_gap_ms": 20,
+          "samples": 3,
+          "text_errors": 0,
+          "wrong_final_mode": 0
+        },
+        {
+          "actual_gap_us_max": 64785,
+          "actual_gap_us_p50": 55693,
+          "actual_gap_us_p95": 64785,
+          "direction": "en_to_ko",
+          "outcomes": {
+            "exact": 3
+          },
+          "requested_gap_ms": 50,
+          "samples": 3,
+          "text_errors": 0,
+          "wrong_final_mode": 0
+        },
+        {
+          "actual_gap_us_max": 64996,
+          "actual_gap_us_p50": 56664,
+          "actual_gap_us_p95": 64996,
+          "direction": "ko_to_en",
+          "outcomes": {
+            "exact": 3
+          },
+          "requested_gap_ms": 50,
+          "samples": 3,
+          "text_errors": 0,
+          "wrong_final_mode": 0
+        }
+      ],
+      "status": "passed",
+      "switch": "shift-space",
+      "trials_per_gap_per_direction": 3,
+      "using_preview_shortcut_default": true
+    }
   }
 }
