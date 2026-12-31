@@ -6,7 +6,7 @@ set -euo pipefail
 case "${1:-}" in
   1) digest=f4d722a699e7d6c820b0b2cb3dfce859c09d2933a2ca9416c539319e880773dd ;;
   2) digest=467bcdd89c0bdb55556a08bbe3e88f46aff0a218f3dd140d100bf56cc93e85e9 ;;
-  3) digest=build ;;
+  3) digest=0fce526eb9e12bf325eceb700b2228dd4b0a0840acc898a97772d15f7b39a751 ;;
   *) exit 2 ;;
 esac
 export VERSION="$1"

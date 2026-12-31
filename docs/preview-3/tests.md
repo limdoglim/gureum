@@ -24,3 +24,9 @@
 - 밝은 화면과 어두운 화면을 예시 진단 데이터로 렌더링했습니다. 작은 창에서는 아래 항목을 스크롤로 볼 수 있습니다. 로컬 실행 환경에서 설정 도메인의 디스크 동기화가 제한되어 설정값 변환과 보존은 메모리에서 검사했습니다.
 
 [설치 시험 절차](https://github.com/limdoglim/gureum/tree/feature/ime-stability/IntegrationTests/InstalledPreview) · [설정 화면과 애니메이션](README.md)
+
+## 공개 ZIP과 추가 회귀 시험
+
+[공개 Apple Silicon ZIP](https://github.com/limdoglim/gureum/releases/download/v1.13.3-preview.3/GureumPreview-1.13.3-preview.3-arm64.zip)을 GitHub에서 다시 다운로드해 빌드 직후 파일과 바이트 단위로 비교했습니다. SHA-256은 `0fce526eb9e12bf325eceb700b2228dd4b0a0840acc898a97772d15f7b39a751`입니다. 두 앱 설치 경로의 파일과 링크 57개가 모두 일치했습니다. 재다운로드한 파일로도 신규 설치, 백업 후 업그레이드, 잘못된 경로와 리소스 거절을 통과했습니다.
+
+[macOS 26.7.3 Intel 별도 회귀 시험](https://github.com/limdoglim/gureum/actions/runs/52971040385/job/164006962377)에서는 두 앱의 실제 창 식별 10/10과 개선판 입력 처리기의 창별 규칙 400/400을 통과했습니다. 여기서 비교 대상으로 쓰인 미리보기 1의 입력 처리기는 140/400이었습니다. 이 검사는 위의 미리보기 2와 3 사이 F19 설치 비교와 별도입니다.
