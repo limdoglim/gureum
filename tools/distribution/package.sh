@@ -41,8 +41,9 @@ for dir in setup live-check right-key preview compare distribution window-check;
   done
 done
 mkdir -p "$package/docs"
-cp -RX docs/ime-stability docs/window-modes "$package/docs/"
-cp -X tools/distribution/README.md COPYING "$package/"
+cp -RX docs/ime-stability docs/window-modes docs/preview-3 "$package/docs/"
+cp -X COPYING "$package/"
+sed -e 's|](\.\./\.\./docs/|](docs/|g' -e 's|](\.\./right-key/|](tools/right-key/|g' -e 's|](\.\./live-check/|](tools/live-check/|g' tools/distribution/README.md > "$package/README.md"
 ditto --norsrc --noextattr -c -k --keepParent "$package" "$stage/test.zip"
 ditto -x -k "$stage/test.zip" "$stage/check"
 cd "$stage/check/$name"
