@@ -62,6 +62,11 @@ for name in SessionEditor SessionChat; do
   plutil -insert CFBundlePackageType -string APPL "$info"
   codesign --force --sign - --timestamp=none "$dest"
 done
+# Use the same TextEdit fixture and document/PID checks as the public tool.
+# Swap its process-directed delivery for a disposable-VM keyboard test only.
+python3 "$src/textedit.py" tools/live-check/TextEdit.swift "$work/TextEdit.swift"
+xcrun swiftc -swift-version 5 tools/live-check/main.swift "$work/TextEdit.swift" -o "$work/check"
+"$work/check" --self-test
 "$work/source" save "$work"
 mkdir -p "$HOME/Library/Input Methods"
 finish() {
@@ -83,7 +88,7 @@ touch "$work/done"
 sleep 1
 "$work/source" select "$work"
 if "$package/build/GureumLiveCheck" --preview --dry-run; then
-  "$package/build/GureumLiveCheck" --preview --live --trials 3 || { echo "TextEdit live check incomplete"; status=4; }
+  "$work/check" --preview --live --trials 3 || { echo "TextEdit live check incomplete"; status=4; }
 else
   echo "TextEdit unavailable"
 fi

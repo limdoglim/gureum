@@ -3,6 +3,7 @@
 // can request the four fixed test sequences while their exact window is front.
 import AppKit
 import Carbon
+import Darwin
 
 @main
 struct Keys {
@@ -18,13 +19,20 @@ struct Keys {
     let app = NSApplication.shared
     _ = app.setActivationPolicy(.prohibited)
     app.finishLaunching()
-    let root = URL(fileURLWithPath: args[0]).resolvingSymlinksInPath().deletingLastPathComponent()
-    let bundle = root.appendingPathComponent(args[1] + ".app").path
-    guard root.path.hasPrefix("/private/tmp/gureum-installed.") else { exit(11) }
+    func canonical(_ path: String) -> String {
+      guard let result = realpath(path, nil) else { exit(11) }
+      defer { free(result) }
+      return String(cString: result)
+    }
+    let root = (canonical(args[0]) as NSString).deletingLastPathComponent
+    let parent = (root as NSString).deletingLastPathComponent
+    guard parent == canonical("/tmp"), (root as NSString).lastPathComponent.hasPrefix("gureum-installed.")
+    else { print("invalid temporary test root"); exit(11) }
+    let bundle = root + "/" + args[1] + ".app"
     func verify() {
       guard let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier == pid,
         front.bundleIdentifier == "org.gureum.integration." + args[1],
-        front.bundleURL?.resolvingSymlinksInPath().path == bundle,
+        let url = front.bundleURL, canonical(url.path) == bundle,
         FrontWindow.number(for: pid) == number, !IsSecureEventInputEnabled()
       else { print("test window no longer active"); exit(12) }
     }
