@@ -10,15 +10,16 @@ if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
 root = Path(sys.argv[1])
 version = sys.argv[2]
 editor, chat = "SessionEditor", "SessionChat"
-# Only the first step selects a TIS input source. All visits use the actual OS state.
+# Selection controls are independent from the shortcut. No visit selects a source.
 steps = [
     (editor, 0, "start", "en", "control-en"),
     (editor, 0, "toggle", "ko", "control-shift-space"),
+    (editor, 0, "select-ko", "ko", "direct-ko"),
     (editor, 1, "visit", "en", "new-editor"),
     (editor, 0, "visit", "ko", "restore-editor-ko"),
     (editor, 1, "visit", "en", "restore-editor-en"),
     (chat, 0, "visit", "ko", "chat-new-ko"),
-    (chat, 0, "toggle", "en", "manual-chat"),
+    (chat, 0, "select-en", "en", "manual-chat"),
     (editor, 0, "visit", "ko", "return-editor"),
     (chat, 0, "visit", "en", "return-chat"),
     (chat, 1, "visit", "ko", "chat-second-window"),
@@ -51,19 +52,28 @@ for num, (name, window, action, expected, label) in enumerate(steps):
             if log.exists():
                 print(log.read_text(errors="replace")[-1200:])
         raise SystemExit(3)
-    seq, pid, wid, initial, before, first, text, marked, leftover, final, live, ready = file.read_text().split()
+    seq, pid, wid, initial, before, first, text, marked, leftover, final, live, ready, context = file.read_text().split()
     assert pids.setdefault(name, pid) == pid and ids.setdefault((name, window), wid) == wid
     ok = (text == expected and first == expected and final == expected
           and marked == ("true" if expected == "ko" else "false")
-          and leftover == "false" and live == ready == "true")
+          and context == expected and leftover == "false" and live == ready == "true")
     results.append(ok)
     print("installed", version, label, "PASS" if ok else "MISS", "expect", expected,
           "initial/before/first/text/final", initial, before, first, text, final,
-          "marked/leftover/live/focused", marked, leftover, live, ready)
-print("installed-total", version, sum(results), len(results), "control", all(results[:2]))
+          "marked/leftover/live/focused", marked, leftover, live, ready, "context", context)
+for name in (editor, chat):
+    file = root / (name + ".out")
+    if file.is_file():
+        for line in file.read_text(errors="replace").splitlines():
+            if line.startswith(("TIS selection", "toggle document delta")):
+                print(name, line)
+control = results[0] and results[2]
+print("installed-total", version, sum(results), len(results), "direct control", control, "shortcut", results[1])
 if len(set(pids.values())) != 2 or len(set(ids.values())) != 4:
     raise SystemExit("expected two distinct processes and four windows")
-if not all(results[:2]):
+if not control:
     raise SystemExit("IMK positive controls did not pass")
+if not results[1]:
+    raise SystemExit("Shift + Space control failed")
 if version == "2" and not all(results):
     raise SystemExit("candidate missed a window scenario")

@@ -86,4 +86,8 @@ if "$package/build/GureumLiveCheck" --preview --dry-run; then
 else
   echo "TextEdit unavailable"
 fi
+# Read only system diagnostics for the test input method, never typed text.
+if [[ $status != 0 ]]; then
+  /usr/bin/log show --last 3m --style compact --predicate 'process == "GureumPreview" AND (messageType == error OR messageType == fault)' | tail -18 || true
+fi
 exit "$status"

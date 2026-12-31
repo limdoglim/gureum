@@ -60,9 +60,11 @@ struct Client {
       let live = NSRunningApplication.runningApplications(withBundleIdentifier: id).contains {
         $0.bundleURL?.standardizedFileURL.path == target && $0.processIdentifier != getpid()
       }
+      let context = (v.inputContext?.value(forKey: "selectedKeyboardInputSource") as? String) ?? ""
+      let contextMode = context == id + ".qwerty" ? "en" : context == id + ".han2" ? "ko" : "other"
       let row = [
         sequence, String(getpid()), String(w.windowNumber), initial, before, afterFirst,
-        result, String(marked), String(v.hasMarkedText()), mode(), String(live), String(isReady(w)),
+        result, String(marked), String(v.hasMarkedText()), mode(), String(live), String(isReady(w)), contextMode,
       ].joined(separator: " ")
       try! row.write(to: file("reply"), atomically: true, encoding: .utf8)
       poll()
@@ -82,21 +84,26 @@ struct Client {
     }
     let initial = mode()
     switch action {
-    case "start":
+    case "start", "select-ko", "select-en":
+      let suffix = action == "select-ko" ? ".han2" : ".qwerty"
       let list = TISInputSource.sources(
-        withProperties: [kTISPropertyInputSourceID as String: id + ".qwerty"] as NSDictionary,
+        withProperties: [kTISPropertyInputSourceID as String: id + suffix] as NSDictionary,
         includeAllInstalled: false)
       guard let source = list?.first else { print("no enabled source"); exit(5) }
       let status = TISSelectInputSource(source)
-      print("initial selection", status)
+      print("TIS selection", action, status)
       fflush(stdout)
     case "toggle":
+      let view = w.contentView as! NSTextView
+      let initialLength = view.string.utf16.count
       send(w, 49, " ", shift: true)
+      print("toggle document delta", view.string.utf16.count - initialLength)
+      fflush(stdout)
     case "visit":
       break
     default: exit(7)
     }
-    let delay: Double = action == "start" ? 2 : (action == "toggle" ? 0.3 : 0)
+    let delay: Double = action == "start" ? 2 : (action == "visit" ? 0 : 0.65)
     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { type(w, sequence, initial) }
   }
 
