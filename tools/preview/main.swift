@@ -21,6 +21,20 @@ private final class PreviewDelegate: NSObject, NSApplicationDelegate, GureumAppl
       name: Notification.Name("org.youknowone.Gureum.preview.SettingsChanged"),
       object: nil, suspensionBehavior: .deliverImmediately)
     PreviewCaps.shared.start()
+    DistributedNotificationCenter.default().addObserver(
+      self, selector: #selector(replyIfReady(_:)),
+      name: Notification.Name("org.youknowone.Gureum.preview.CheckReady"),
+      object: nil, suspensionBehavior: .deliverImmediately)
+  }
+
+  // The value is built into this executable. A replaced app's Info.plist
+  // can already show the new version while the previous IMK is still live.
+  @objc private func replyIfReady(_ note: Notification) {
+    guard let nonce = note.object as? String, UUID(uuidString: nonce) != nil else { return }
+    DistributedNotificationCenter.default().postNotificationName(
+      Notification.Name("org.youknowone.Gureum.preview.Ready"), object: nonce,
+      userInfo: ["pid": ProcessInfo.processInfo.processIdentifier, "version": "1.13.3-preview.4"],
+      deliverImmediately: true)
   }
 
   private var previewWindows = true

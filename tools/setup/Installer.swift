@@ -6,11 +6,12 @@ enum Installer {
   private static let fm = FileManager.default
   private static let bundleID = "org.youknowone.inputmethod.Gureum.preview"
   private static let name = "GureumPreview.app"
-  private static let version = "1.13.3-preview.3"
+  private static let version = "1.13.3-preview.4"
   private static let builds = [
     "1.13.3-preview.1": "113.3.1",
     "1.13.3-preview.2": "113.3.2",
-    version: "113.3.3",
+    "1.13.3-preview.3": "113.3.3",
+    version: "113.3.4",
   ]
 
   private struct Failure: LocalizedError {
@@ -23,7 +24,7 @@ enum Installer {
     try verify(source, currentOnly: true)
   }
 
-  private static func verify(_ app: URL, currentOnly: Bool) throws {
+  static func verify(_ app: URL, currentOnly: Bool) throws {
     guard app.isFileURL, app.lastPathComponent == name,
       try fm.attributesOfItem(atPath: app.path)[.type] as? FileAttributeType == .typeDirectory
     else { throw Failure("구름 미리보기 앱의 위치와 이름을 확인하세요. 바로가기는 사용할 수 없습니다.") }
@@ -64,7 +65,7 @@ enum Installer {
     else {
       throw Failure(
         currentOnly
-          ? "이 도우미와 함께 배포한 구름 미리보기 1.13.3-preview.3 앱을 선택하세요."
+          ? "이 도우미와 함께 배포한 구름 미리보기 1.13.3-preview.4 앱을 선택하세요."
           : "기존 항목이 지원되는 구름 미리보기인지 확인할 수 없어 교체를 중단했습니다.")
     }
     let check = Process()

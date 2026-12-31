@@ -131,12 +131,14 @@ enum SettingsCheck {
   private static func run() async throws {
     let env = ProcessInfo.processInfo.environment
     guard env["GITHUB_ACTIONS"] == "true", env["RUNNER_ENVIRONMENT"] == "github-hosted",
-      env["GITHUB_REPOSITORY"] == "limdoglim/gureum", env["VERSION"] == "3"
-    else { throw Failure("requires a disposable preview.3 hosted Mac") }
+      env["GITHUB_REPOSITORY"] == "limdoglim/gureum",
+      let version = env["VERSION"], ["3", "4"].contains(version)
+    else { throw Failure("requires a disposable hosted Mac with a supported settings bundle") }
     guard AXIsProcessTrusted() else {
       throw Failure("AX access unavailable, no permission requested")
     }
-    guard Bundle(url: url)?.bundleIdentifier == id,
+    guard let bundle = Bundle(url: url), bundle.bundleIdentifier == id,
+      bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String == "113.3.\(version)",
       NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty
     else { throw Failure("expected a fresh installed settings app") }
     let config = NSWorkspace.OpenConfiguration()

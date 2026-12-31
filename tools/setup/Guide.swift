@@ -39,6 +39,9 @@ struct Guide: View {
   @GuideState private var hint = ""
   @GuideState private var backup: URL?
   @GuideState private var stale = false
+  @GuideState private var busy = false
+  @GuideState private var probing = false
+  @GuideState private var retry = false
   @GuideState private var installDialog = false
   @GuideState private var caps: Bool
   @GuideState private var demo = "caps"
@@ -80,12 +83,16 @@ struct Guide: View {
   private func refresh() {
     d = Diagnostics.read()
     prefs.reload()
+    guard !busy, !probing, bundled, d.installedVersion == Setup.version else { return }
     if !d.running {
-      stale = false
-      UserDefaults.standard.removeObject(forKey: "UpdatedWhileRunning")
-    } else if let updated = UserDefaults.standard.object(forKey: "UpdatedWhileRunning") as? Date {
-      stale = NSRunningApplication.runningApplications(withBundleIdentifier: Setup.bundle)
-        .contains { ($0.launchDate ?? .distantPast) < updated }
+      if !retry { stale = false }
+    } else if !retry, let app = try? Restart.capture() {
+      probing = true
+      Task { @MainActor in
+        let verified = await Restart.confirm(app)
+        if !busy && !app.isTerminated { stale = !verified }
+        probing = false
+      }
     }
   }
   private func go(_ next: Page) {
@@ -110,14 +117,45 @@ struct Guide: View {
       refresh()
     }
   }
-  private func install() {
-    do {
-      backup = try Installer.install(source: Setup.payload, destination: Setup.installed)
-      stale = d.running
-      if stale { UserDefaults.standard.set(Date(), forKey: "UpdatedWhileRunning") }
-      refresh()
-      hint = stale ? "" : "설치했습니다. 두 자판을 추가해 주세요."
-    } catch let issue { error = issue.localizedDescription }
+  private func install(resume: Bool = false) {
+    guard !busy else { return }
+    busy = true
+    error = ""
+    hint = ""
+    Task { @MainActor in
+      defer {
+        busy = false
+        refresh()
+      }
+      var selection: Restart.Selection?
+      var installed = resume
+      do {
+        let old = try Restart.capture()
+        if !resume {
+          if old != nil { selection = try await Restart.pauseInput() }
+          backup = try Installer.install(source: Setup.payload, destination: Setup.installed)
+          installed = true
+        }
+        if old != nil || resume {
+          let movedBeforeUpdate =
+            old?.bundleURL?.standardizedFileURL.path != Setup.installed.standardizedFileURL.path
+          _ = try await Restart.apply(
+            previous: old, backup: resume || movedBeforeUpdate ? nil : backup, paused: selection)
+          hint = "새 구름이 응답했습니다. 로그아웃 없이 바로 사용할 수 있습니다."
+        } else {
+          let now = Diagnostics.read()
+          hint = now.han2 && now.qwerty ? "설치했습니다. 구름 자판을 선택해 주세요." : "설치했습니다. 두 자판을 추가해 주세요."
+        }
+        UserDefaults.standard.removeObject(forKey: "UpdatedWhileRunning")
+        stale = false
+        retry = false
+      } catch let issue {
+        if !installed { try? await selection?.restore() }
+        retry = installed
+        stale = installed
+        error = issue.localizedDescription
+      }
+    }
   }
   private func register() {
     error = ""
@@ -179,7 +217,7 @@ struct Guide: View {
           Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 43, height: 43)
           VStack(alignment: .leading, spacing: 3) {
             Text("구름").font(.title2.bold())
-            Text("미리보기 3").font(.caption).foregroundStyle(.secondary)
+            Text("미리보기 4").font(.caption).foregroundStyle(.secondary)
           }
         }.padding(.bottom, 21)
         ForEach(Page.allCases) { p in
@@ -214,7 +252,7 @@ struct Guide: View {
           }
           .help("설정 다시 확인").accessibilityLabel("설정 다시 확인").buttonStyle(.plain)
         }.padding(.top, 8).padding(.horizontal, 6)
-        Text("1.13.3-preview.3").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+        Text("1.13.3-preview.4").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
           .padding(6)
       }.padding(17).frame(width: 185).background(.primary.opacity(0.028))
       Divider()
@@ -230,7 +268,7 @@ struct Guide: View {
           if !hint.isEmpty { Label(hint, systemImage: "info.circle").foregroundStyle(.secondary) }
           if page != .guide && !ready {
             HStack {
-              Text("설치와 두 자판 등록을 먼저 확인하세요.")
+              Text(stale ? "설정 도우미에서 구름을 다시 시작하세요." : "설치와 두 자판 등록을 먼저 확인하세요.")
               Spacer()
               Button("설정 도우미") { go(.guide) }
             }.panel()
@@ -250,17 +288,31 @@ struct Guide: View {
     )
     .background(Color(nsColor: .windowBackgroundColor))
     .tint(blue)
+    .disabled(busy)
+    .overlay {
+      if busy {
+        HStack(spacing: 12) {
+          ProgressView().controlSize(.small)
+          Text("구름 입력기를 확인하고 있습니다…").font(.headline)
+        }.padding(22).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 15)).shadow(
+          radius: 8)
+      }
+    }
     .alert(
       d.installedVersion == nil ? "구름 미리보기를 설치할까요?" : "이전 미리보기를 백업하고 업데이트할까요?",
       isPresented: $installDialog
     ) {
       Button("취소", role: .cancel) {}
-      Button("계속") {
+      Button(d.installedVersion == nil ? "설치" : "업데이트하고 적용") {
         error = ""
         install()
       }
     } message: {
-      Text("사용자 계정의 입력기 폴더에 설치합니다. 기존 공식 구름과 macOS 단축키는 그대로 유지됩니다.")
+      Text(
+        d.installedVersion == nil
+          ? "사용자 계정의 입력기 폴더에 설치합니다. 기존 공식 구름과 macOS 단축키는 그대로 유지됩니다."
+          : "입력 중인 글자를 먼저 확정하세요. 실행 중인 구름 미리보기만 다시 시작합니다. 구름 자판은 잠시 ABC로 바꾼 뒤 원래 자판으로 복원합니다. 앱별 설정은 유지되고 창별 기억은 초기화됩니다."
+      )
     }
     .onAppear { refresh() }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification))
@@ -334,15 +386,22 @@ struct Guide: View {
       }
       VStack(alignment: .leading, spacing: 13) {
         row(
-          1, installed ? (stale ? "다시 로그인해 주세요" : "구름 미리보기 3 설치됨") : "입력기 설치",
+          1, installed ? (stale ? "구름만 다시 시작하세요" : "구름 미리보기 4 설치됨") : "입력기 설치",
           stale
-            ? "기존 입력기가 실행 중입니다. 작업을 저장하고 로그아웃한 다음 로그인해 이 도우미를 다시 여세요."
+            ? "입력 중인 글자를 확정하세요. 구름 자판은 잠시 ABC로 바뀝니다. 다른 앱은 열린 채로 유지됩니다."
             : installed
               ? "사용자 계정에 설치되어 있습니다."
-              : d.installedVersion.map { "\($0) 버전을 별도 폴더에 백업한 뒤 교체합니다." }
+              : d.installedVersion.map { "\($0) 버전을 백업합니다. 실행 중인 구름만 다시 시작합니다." }
                 ?? "이 Mac의 현재 사용자만 사용할 수 있습니다.", installed && !stale
         ) {
-          if !installed && bundled {
+          if stale && installed && bundled {
+            Button("구름만 다시 시작") { install(resume: true) }.buttonStyle(.borderedProminent)
+            if retry {
+              Text("다시 시도해도 연결되지 않을 때만 작업을 저장하고 로그아웃 후 다시 로그인하세요.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(
+                  horizontal: false, vertical: true)
+            }
+          } else if !installed && bundled {
             Button(d.installedVersion == nil ? "설치하기" : "백업 후 업데이트") { installDialog = true }
               .buttonStyle(.borderedProminent)
           } else if !installed {

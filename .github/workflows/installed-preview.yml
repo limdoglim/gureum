@@ -14,12 +14,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, macos-15-intel]
-        preview: ["2", "3"]
+        preview: ["4"]
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Test one version in this disposable hosted Mac
+      - name: Upgrade preview.3 to preview.4 and verify the live IMK session
         shell: bash
         env:
           VERSION: ${{ matrix.preview }}

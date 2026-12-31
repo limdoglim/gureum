@@ -37,7 +37,7 @@ struct Diagnostics {
   static func selectQwerty() -> Bool { select(roman) }
   static func selectABC() -> Bool { select(abcID) }
 
-  private static func select(_ id: String) -> Bool {
+  static func select(_ id: String) -> Bool {
     guard !IsSecureEventInputEnabled(),
       let source = enabledSources().first(where: { inputID($0) == id })
     else { return false }

@@ -1,7 +1,7 @@
 #if GUREUM_INSTALLER_TEST
   import Foundation
 
-  /// Build with -D GUREUM_INSTALLER_TEST and pass a signed preview.3 app.
+  /// Build with -D GUREUM_INSTALLER_TEST and pass a signed preview.4 app.
   /// The optional second argument is an older signed app to upgrade.
   @main
   enum InstallerTest {
