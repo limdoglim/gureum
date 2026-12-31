@@ -37,6 +37,10 @@ done
 minimum=${MACOSX_DEPLOYMENT_TARGET:-$(xcrun swiftc -print-target-info | python3 -c 'import json,sys; print(json.load(sys.stdin)["target"]["triple"].split("macosx")[-1])')}
 python3 "$here/prepare.py" "$root" "$work" "$stage" "$minimum"
 extra=(-D GUREUM_PREVIEW)
+# The scoped accessibility constant is absent from older SDKs.
+if xcrun --sdk macosx --show-sdk-version | python3 -c 'import sys; sys.exit(tuple(map(int,sys.stdin.read().strip().split(".")[:2])) < (27,3))'; then
+  extra+=(-D GUREUM_SCOPED_AX)
+fi
 if [[ ${GUREUM_CAPS_PROBE:-0} == 1 ]]; then extra+=(-D GUREUM_CAPS_PROBE); fi
 xcrun swiftc -swift-version 5 "${extra[@]}" -O -whole-module-optimization -module-name GureumPreview \
   -target "$(uname -m)-apple-macosx$minimum" \
@@ -44,7 +48,7 @@ xcrun swiftc -swift-version 5 "${extra[@]}" -O -whole-module-optimization -modul
   "$work"/modules/lib{SwiftIOKit,SwiftCoreServices,Fuse}.a \
   -F "$contents/Frameworks" -framework Hangul -framework InputMethodKit -framework IOKit \
   -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' \
-  "$stage"/sources/*.swift "$root/Preferences/TISInputSource+.swift" "$here/CapsHold.swift" "$here/DirectCaps.swift" "$here/PreviewCaps.swift" "$here/main.swift" -o "$exe"
+  "$stage"/sources/*.swift "$root/Preferences/TISInputSource+.swift" "$here/CapsHold.swift" "$here/JumpSender.swift" "$here/JumpControl.swift" "$here/DirectCaps.swift" "$here/PreviewCaps.swift" "$here/main.swift" -o "$exe"
 plutil -lint "$contents/Info.plist" "$contents"/Resources/*.lproj/InfoPlist.strings
 gureum_sign_code "$fw"
 bash "$root/tools/setup/build.sh" settings "$app" "$contents/Helpers" "$stage/cache"

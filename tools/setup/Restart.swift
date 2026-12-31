@@ -17,6 +17,7 @@ enum Restart {
     var ready = false
     var directCaps: String?
     var capsLatch: String?
+    var jumpSender: String?
     init(pid: pid_t) { self.pid = pid }
     @objc func check(_ note: Notification) {
       guard note.object as? String == nonce,
@@ -25,6 +26,7 @@ enum Restart {
       else { return }
       capsLatch = note.userInfo?["capsLatch"] as? String
       directCaps = note.userInfo?["directCaps"] as? String
+      jumpSender = note.userInfo?["jumpSender"] as? String
       ready = true
     }
   }
@@ -235,7 +237,7 @@ enum Restart {
 
   static func confirm(
     _ app: NSRunningApplication, directStatus: ((String) -> Void)? = nil,
-    latchStatus: ((String) -> Void)? = nil
+    latchStatus: ((String) -> Void)? = nil, jumpStatus: ((String) -> Void)? = nil
   ) async -> Bool {
     guard matches(app, at: Setup.installed) else { return false }
     let reply = Reply(pid: app.processIdentifier)
@@ -255,6 +257,7 @@ enum Restart {
         guard matches(app, at: Setup.installed) else { return false }
         if let lock = reply.capsLatch { latchStatus?(lock) }
         if let status = reply.directCaps { directStatus?(status) }
+        jumpStatus?(reply.jumpSender ?? "off")
         return true
       }
       if app.isTerminated { break }

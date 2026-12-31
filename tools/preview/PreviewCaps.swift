@@ -20,6 +20,7 @@ final class PreviewCaps: NSObject {
   private var hotKey: EventHotKeyRef?
   private(set) var warning: String?
   private let direct = DirectCaps()
+  var senderStatus: String { direct.sender.status(direct: direct.state) }
   private var directEnabled: Bool { Configuration.shared.bool(forKey: "PreviewDirectCaps") }
   private var enabled: Bool { !directEnabled && Configuration.shared.bool(forKey: Self.preference) }
 
@@ -82,13 +83,23 @@ final class PreviewCaps: NSObject {
       prefs.removeObject(forKey: "DirectCapsRequest")
       _ = prefs.synchronize()
     }
+    if let token, UUID(uuidString: token) != nil,
+      token == prefs.string(forKey: "JumpControlRequest")
+    {
+      prefs.removeObject(forKey: "JumpControlRequest")
+      if prefs.synchronize(), directEnabled, prefs.bool(forKey: "PreviewJumpNative") {
+        _ = JumpControl.trusted(prompt: true)
+      }
+    }
     if directEnabled { unregister() }
+    direct.sender.invalidate(reset: true)
     direct.cancelHold()
     direct.update(enabled: directEnabled, request: request)
     refresh()
   }
 
   @objc private func focusChanged(_ notice: Notification) {
+    direct.sender.invalidate()
     direct.checkContext()
   }
 

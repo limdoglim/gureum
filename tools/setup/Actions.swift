@@ -2,7 +2,7 @@ import AppKit
 import Carbon
 
 enum Setup {
-  static let version = "1.13.3-preview.7"
+  static let version = "1.13.3-preview.9"
   static let suite = "org.youknowone.Gureum.preview"
   static let bundle = "org.youknowone.inputmethod.Gureum.preview"
   static let installed = FileManager.default.homeDirectoryForCurrentUser
@@ -93,9 +93,34 @@ enum Setup {
       userInfo: nil, deliverImmediately: true)
   }
 
+  @available(macOS 27.3, *)
+  static func requestJumpControl() throws {
+    let d = Diagnostics.read()
+    guard d.running, d.directEnabled, d.installedVersion == version,
+      let prefs = UserDefaults(suiteName: suite), prefs.bool(forKey: "PreviewJumpNative")
+    else { throw SetupError("구름을 실행하고 Caps Lock 직접 전환과 Jump 원격 전환을 켜세요.") }
+    let token = UUID().uuidString
+    prefs.set(token, forKey: "JumpControlRequest")
+    guard prefs.synchronize() else {
+      prefs.removeObject(forKey: "JumpControlRequest")
+      throw SetupError("권한 요청을 저장하지 못했습니다. 다시 시도하세요.")
+    }
+    DistributedNotificationCenter.default().postNotificationName(
+      Notification.Name(suite + ".CapsChanged"), object: token,
+      userInfo: nil, deliverImmediately: true)
+  }
+
   static func openInputMonitoring() {
+    openPrivacy("Privacy_ListenEvent")
+  }
+
+  static func openAccessibility() {
+    openPrivacy("Privacy_Accessibility")
+  }
+
+  private static func openPrivacy(_ pane: String) {
     if !NSWorkspace.shared.open(
-      URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
+      URL(string: "x-apple.systempreferences:com.apple.preference.security?" + pane)!)
     {
       NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
     }

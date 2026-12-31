@@ -9,7 +9,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 source "$root/tools/distribution/signing.sh"
 work=$1
 out=$2
-version=1.13.3-preview.7
+version=1.13.3-preview.9
 name=GureumPreview-$version
 mkdir -p "$work" "$out"
 archive="$out/$name-arm64.zip"

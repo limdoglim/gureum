@@ -40,7 +40,7 @@ struct CapsEdges<Device: Hashable> {
 }
 
 /// Owned by PreviewCaps.shared for the IMK process lifetime. All callbacks
-/// run on the main run loop, with no exclusive access, event tap or key posting.
+/// run on the main run loop, with no exclusive access or event tap.
 final class DirectCaps {
   private var manager: IOHIDManager?
   private var edges = CapsEdges<ObjectIdentifier>()
@@ -49,6 +49,8 @@ final class DirectCaps {
 
   private var activeDevice: ObjectIdentifier?
   private var hold: CapsHold<FrontWindow>?
+  let sender = JumpSender()
+  private var remote: JumpGesture?
   private var timer: Timer?
   private var latch: CapsLatch?
   private var lastLock: Bool?
@@ -65,11 +67,18 @@ final class DirectCaps {
     timer?.invalidate()
     timer = nil
     hold = nil
+    remote = nil
     activeDevice = nil
     lastLock = latch?.state
   }
 
   func checkContext() {
+    if let remote,
+      IsSecureEventInputEnabled()
+        || FrontWindow.current(for: JumpSender.viewer) != remote.window
+    {
+      cancelHold()
+    }
     guard let pending = hold else { return }
     if IsSecureEventInputEnabled() || PreviewCaps.shared.selected != pending.destination
       || FrontWindow.current(for: pending.window.bundle) != pending.window
@@ -113,6 +122,19 @@ final class DirectCaps {
       CGEventSource.secondsSinceLastEventType(
         .combinedSessionState, eventType: .flagsChanged) < 0.10
     let initial = nearFlagChange ? (lastLock ?? current) : current
+    if sender.ownsPress {
+      guard
+        let gesture = sender.begin(start: start, count: count, hold: wantsHold, initial: initial)
+      else { return }
+      if !gesture.allowHold {
+        sender.send(gesture)
+        return
+      }
+      activeDevice = device
+      remote = gesture
+      scheduleHold(value, start: start)
+      return
+    }
     let caps = PreviewCaps.shared
     guard let (window, original, destination) = caps.directPressed(),
       let initial
@@ -122,7 +144,10 @@ final class DirectCaps {
       window: window, original: original, destination: destination,
       generation: caps.generation, inputCount: count, started: start, initialLock: initial,
       longPress: wantsHold)
-    guard wantsHold else { return }
+    if wantsHold { scheduleHold(value, start: start) }
+  }
+
+  private func scheduleHold(_ value: IOHIDValue, start: TimeInterval) {
     let deadline = start + CapsHold<FrontWindow>.threshold
     let next = Timer(
       fire: Date(timeIntervalSinceNow: max(0, deadline - ProcessInfo.processInfo.systemUptime)),
@@ -147,6 +172,23 @@ final class DirectCaps {
   }
 
   private func resolve(release: Bool, instant: TimeInterval) {
+    if let remote {
+      if !release && instant - remote.started < CapsHold<FrontWindow>.threshold { return }
+      defer { cancelHold() }
+      guard IOHIDCheckAccess(listen) == kIOHIDAccessTypeGranted, sender.ownsPress,
+        JumpSender.unmodified
+      else { return }
+      switch remote.resolve(
+        now: instant, release: release,
+        count: CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown),
+        current: FrontWindow.current(for: JumpSender.viewer), secure: IsSecureEventInputEnabled())
+      {
+      case .toggle: sender.send(remote)
+      case .lock(let desired): writeFailed = latch?.apply(desired) != true
+      case nil: break
+      }
+      return
+    }
     guard var pending = hold, !IsSecureEventInputEnabled(),
       IOHIDCheckAccess(listen) == kIOHIDAccessTypeGranted
     else {
@@ -258,6 +300,7 @@ final class DirectCaps {
   }
 
   private func stop() {
+    sender.invalidate()
     cancelHold()
     latch = nil
     guard let source = manager else { return }

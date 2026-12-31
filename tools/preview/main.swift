@@ -34,9 +34,10 @@ private final class PreviewDelegate: NSObject, NSApplicationDelegate, GureumAppl
     DistributedNotificationCenter.default().postNotificationName(
       Notification.Name("org.youknowone.Gureum.preview.Ready"), object: nonce,
       userInfo: [
-        "pid": ProcessInfo.processInfo.processIdentifier, "version": "1.13.3-preview.7",
+        "pid": ProcessInfo.processInfo.processIdentifier, "version": "1.13.3-preview.9",
         "directCaps": PreviewCaps.shared.directStatus(),
         "capsLatch": PreviewCaps.shared.lockStatus,
+        "jumpSender": PreviewCaps.shared.senderStatus,
       ],
       deliverImmediately: true)
   }
@@ -92,7 +93,7 @@ extension InputController {
     ).first(where: { app in
       guard let url = app.bundleURL, let bundle = Bundle(url: url) else { return false }
       return bundle.object(forInfoDictionaryKey: "CFBundleExecutable") as? String == "Gureum"
-        && bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String == "113.3.7"
+        && bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String == "113.3.9"
     }) {
       open.activate(options: [.activateAllWindows])
       DistributedNotificationCenter.default().postNotificationName(
@@ -127,6 +128,8 @@ if CommandLine.arguments.dropFirst().elementsEqual(["--self-test"]) {
   let id = "org.youknowone.inputmethod.Gureum.preview"
   CapsEdges<Int>.selfTest()
   CapsHold<Int>.selfTest()
+  JumpSender.selfTest()
+  JumpControl.selfTest()
   let testSuite = "org.gureum.probe." + UUID().uuidString
   Configuration.shared = Configuration(suiteName: testSuite)!
   let composer = HangulComposer(type: .han2)

@@ -50,6 +50,7 @@ struct Guide: View {
   @GuideState private var accessDialog = false
   @GuideState private var latchStatus = ""
   @GuideState private var directStatus = "off"
+  @GuideState private var jumpSender = "off"
   @GuideState private var legacyExpanded = false
   @GuideState private var caps: Bool
   @GuideState private var demo = "caps"
@@ -98,32 +99,40 @@ struct Guide: View {
   private func refresh() {
     d = Diagnostics.read()
     prefs.reload()
-    guard !busy, !probing, bundled || d.directEnabled, d.installedVersion == Setup.version else {
+    guard !busy, !probing, bundled || d.directEnabled || prefs.jumpNative,
+      d.installedVersion == Setup.version
+    else {
       return
     }
     do {
       guard let app = try Restart.capture() else {
         confirmedApp = nil
+        jumpSender = "off"
         directStatus = "off"
         stale = retry
         return
       }
-      if !d.directEnabled, let confirmedApp, confirmedApp.isEqual(app), !confirmedApp.isTerminated {
+      if !d.directEnabled, !prefs.jumpNative, let confirmedApp, confirmedApp.isEqual(app),
+        !confirmedApp.isTerminated
+      {
         return
       }
       probing = true
       Task { @MainActor in
         var status = "off"
         var latch = ""
+        var sender = "off"
         let verified = await Restart.confirm(
-          app, directStatus: { status = $0 }, latchStatus: { latch = $0 })
+          app, directStatus: { status = $0 }, latchStatus: { latch = $0 },
+          jumpStatus: { sender = $0 })
         if !busy && !app.isTerminated {
+          jumpSender = sender
           latchStatus = latch
           directStatus = status
           if verified || confirmedApp?.isEqual(app) != true { stale = !verified }
           if verified {
             if retry {
-              hint = "구름 미리보기 7이 실행 중입니다. 다시 시작하지 않아도 됩니다."
+              hint = "구름 미리보기 9가 실행 중입니다. 다시 시작하지 않아도 됩니다."
               error = ""
             }
             confirmedApp = app
@@ -352,7 +361,7 @@ struct Guide: View {
           Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 43, height: 43)
           VStack(alignment: .leading, spacing: 3) {
             Text("구름").font(.title2.bold())
-            Text("미리보기 7").font(.caption).foregroundStyle(.secondary)
+            Text("미리보기 9").font(.caption).foregroundStyle(.secondary)
           }
         }.padding(.bottom, 21)
         ForEach(Page.allCases) { p in
@@ -408,7 +417,7 @@ struct Guide: View {
               Button("설정 도우미") { go(.guide) }
             }.panel()
           }
-          if access != .normal && (page == .keys || (page == .guide && caps)) {
+          if access != .normal && page == .guide && caps {
             recoveryPanel
           }
           switch page {
@@ -580,7 +589,7 @@ struct Guide: View {
       }
       VStack(alignment: .leading, spacing: 13) {
         row(
-          1, installed ? (stale ? "구름만 다시 시작하세요" : "구름 미리보기 7 설치됨") : "입력기 설치",
+          1, installed ? (stale ? "구름만 다시 시작하세요" : "구름 미리보기 9 설치됨") : "입력기 설치",
           stale
             ? "입력 중인 글자를 확정하세요. 구름 자판은 잠시 ABC로 바뀝니다. 다른 앱은 열린 채로 유지됩니다."
             : installed
@@ -830,11 +839,102 @@ struct Guide: View {
     }.font(.callout).fixedSize(horizontal: false, vertical: true).panel()
       .accessibilityElement(children: .contain).accessibilityIdentifier("gureum.access.help")
   }
+  @available(macOS 27.3, *)
+  private func requestJumpControl() {
+    error = ""
+    hint = ""
+    do {
+      try Setup.requestJumpControl()
+      hint = "권한 요청이 나타나면 Jump Desktop만 선택하세요. 이 창으로 돌아오면 다시 확인합니다."
+      refresh()
+    } catch let issue {
+      error = issue.localizedDescription
+    }
+  }
+
+  private var jumpPermission: some View {
+    VStack(alignment: .leading, spacing: 7) {
+      if #available(macOS 27.3, *) {
+        Text("이 Mac에서 GureumPreview.app이 Jump Desktop만 제어하도록 허용하세요.")
+        HStack {
+          Button("Jump 제어 요청") { requestJumpControl() }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("gureum.jump.request")
+          Button("권한 설정 열기") { Setup.openAccessibility() }
+          Button("다시 확인") { refresh() }
+        }
+        Text(
+          "개인정보 보호 및 보안 → 시스템 및 앱 보호 기능 오버라이드 → GureumPreview.app → 앱 선택에서 Jump Desktop.app만 선택하세요. 시스템 보호 기능은 그대로 두세요."
+        )
+        .foregroundStyle(.secondary)
+      } else {
+        Text("macOS 27.3부터 Jump Desktop만 선택해 제어를 허용할 수 있습니다. 이전 버전에서는 구름에 이미 손쉬운 사용 권한이 있어야 합니다.")
+      }
+    }
+  }
+
+  @ViewBuilder private var jumpStatus: some View {
+    if !d.directEnabled || jumpSender == "directOff" {
+      Button("Caps Lock 직접 전환 켜기") { enableCaps(true) }
+    } else if !d.running {
+      Button("구름 실행") { startEngine() }
+    } else if directStatus != "listening" {
+      Text(directMessage).foregroundStyle(.orange)
+    } else if jumpSender == "permission" {
+      jumpPermission
+    } else if jumpSender == "failed" {
+      Text("단축키를 보내지 못했습니다. Jump의 원격 화면을 클릭한 뒤 다시 시도하세요.")
+        .foregroundStyle(.orange)
+      Button("권한 설정 열기") { Setup.openAccessibility() }
+    } else if jumpSender == "ready" {
+      Label(
+        "전송 준비 완료 · Jump 원격 화면을 클릭한 뒤 Caps Lock을 눌러 확인하세요.",
+        systemImage: "checkmark.circle.fill"
+      ).foregroundStyle(.green)
+    } else {
+      Text("구름 입력기의 응답을 확인하고 있습니다.")
+    }
+  }
+
+  private var jumpPanel: some View {
+    VStack(alignment: .leading, spacing: 9) {
+      Toggle(
+        "Jump에서 원격 Mac 한영 전환",
+        isOn: Binding(
+          get: { prefs.jumpNative },
+          set: { value in
+            prefs.set("jumpNative", value)
+            jumpSender = "off"
+            refresh()
+          }
+        )
+      ).toggleStyle(.switch).font(.headline).disabled(!ready)
+        .accessibilityIdentifier("gureum.jump.native")
+      Text("Jump Desktop의 원격 화면에서만 Caps Lock으로 Control + Space를 보냅니다. 원격 Mac에 구름을 설치할 필요가 없습니다.")
+        .foregroundStyle(.secondary)
+      if prefs.jumpNative {
+        Text("이 Mac의 구름 입력기에 입력 모니터링과 Jump Desktop 제어 권한이 필요합니다.")
+        Text(
+          prefs.hold
+            ? "짧게 누르면 키를 뗄 때 전환합니다. 0.5초간 누르면 이 Mac의 대문자 잠금만 켜거나 끕니다."
+            : "누르는 순간 한영을 전환합니다. 길게 누르려면 아래에서 ‘길게 눌러 대문자 잠금’을 켜세요.")
+        jumpStatus
+        DisclosureGroup("한영이 바뀌지 않거나 영문 자판만 번갈아 나오나요?") {
+          VStack(alignment: .leading, spacing: 6) {
+            Text("원격 Mac의 ‘이전 입력 소스 선택’이 Control + Space로 켜져 있고 다른 단축키와 겹치지 않아야 합니다.")
+            Text("영문 자판이 두 개라면 원격 Mac의 입력 메뉴에서 원하는 영문 자판과 한글 자판을 차례로 한 번씩 선택하세요.")
+          }.padding(.top, 4)
+        }
+      }
+    }.font(.callout).fixedSize(horizontal: false, vertical: true).panel()
+  }
+
   @ViewBuilder private var remoteGuide: some View {
-    if ready && prefs.space && (access == .normal || (page == .guide && !caps)) {
+    if ready && !prefs.jumpNative && prefs.space && (access == .normal || (page == .guide && !caps))
+    {
       HStack(spacing: 10) {
         Label(
-          "Jump Desktop 등 원격 접속에서 Caps Lock이 안 되면 구름 쿼티를 선택하고 Shift + Space를 누르세요. ABC에서는 작동하지 않습니다.",
+          "이 Mac에서 구름 쿼티를 선택하고 Shift + Space로 두벌식 전환을 시험할 수 있습니다. ABC에서는 작동하지 않습니다.",
           systemImage: "desktopcomputer"
         ).font(.callout).foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
@@ -883,6 +983,8 @@ struct Guide: View {
   private var keys: some View {
     VStack(alignment: .leading, spacing: 12) {
       heading("한영 전환", "재생 아이콘을 눌러 동작을 살펴보세요. 스위치를 바꾸면 바로 저장됩니다.")
+      jumpPanel
+      if access != .normal { recoveryPanel }
       remoteGuide
       PreviewScene(mode: demo == "legacy" ? "caps" : demo, enabled: demoEnabled)
       VStack(spacing: 11) {

@@ -8,6 +8,7 @@ import Combine
 final class Preferences: ObservableObject {
   private static let preview = "org.youknowone.Gureum.preview"
   private static let exchangeKey = "InputModeExchangeKey"
+  private static let jumpKey = "PreviewJumpNative"
   private static let holdKey = "PreviewCapsHold"
   private static let protectKey = "ProtectShiftSpace"
   private static let rightKey = "RightToggleKey"
@@ -21,6 +22,7 @@ final class Preferences: ObservableObject {
     "standard", "newKorean", "enterEnglish", "enterKorean", "disabled",
   ]
 
+  @Published private(set) var jumpNative = false
   @Published private(set) var hold = true
   @Published private(set) var space = true
   @Published private(set) var protection = true
@@ -58,6 +60,7 @@ final class Preferences: ObservableObject {
     let right = values[Self.rightKey] as? Int
     f18 = right == -18
     customRight = values[Self.rightKey] != nil && !f18 && right != 0
+    jumpNative = values[Self.jumpKey] as? Bool ?? false
     hold = values[Self.holdKey] as? Bool ?? true
     protection = values[Self.protectKey] as? Bool ?? true
     escape = values[Self.escapeKey] as? Bool ?? false
@@ -77,8 +80,9 @@ final class Preferences: ObservableObject {
     errorMessage = nil
     reload()
     if suite == Self.preview {
+      let event = key == Self.jumpKey ? ".CapsChanged" : ".SettingsChanged"
       DistributedNotificationCenter.default().postNotificationName(
-        Notification.Name(Self.preview + ".SettingsChanged"), object: nil,
+        Notification.Name(Self.preview + event), object: nil,
         userInfo: nil, deliverImmediately: true)
     }
   }
@@ -88,6 +92,9 @@ final class Preferences: ObservableObject {
     switch key {
     case "space" where !customSpace && value != space:
       save(value ? Self.shiftSpace : [:], for: Self.exchangeKey)
+    case "jumpNative" where value != jumpNative:
+      store?.removeObject(forKey: "JumpControlRequest")
+      save(value, for: Self.jumpKey)
     case "hold" where value != hold:
       save(value, for: Self.holdKey)
     case "protection" where value != protection:
@@ -129,6 +136,15 @@ final class Preferences: ObservableObject {
     defer { db.removePersistentDomain(forName: suite) }
     precondition(prefs.space && prefs.protection && prefs.windows && !prefs.f18 && !prefs.escape)
     precondition((db.persistentDomain(forName: suite) ?? [:]).isEmpty)
+    precondition(!prefs.jumpNative)
+    prefs.set("jumpNative", true)
+    let peer = Preferences(suite: suite)
+    precondition(peer.jumpNative && db.object(forKey: "JumpControlRequest") == nil)
+    db.set(UUID().uuidString, forKey: "JumpControlRequest")
+    peer.set("jumpNative", false)
+    prefs.reload()
+    precondition(!prefs.jumpNative && db.object(forKey: "JumpControlRequest") == nil)
+    precondition(db.object(forKey: "PreviewDirectCaps") == nil)
     precondition(prefs.hold)
     prefs.set("hold", false)
     precondition(!prefs.hold && db.object(forKey: holdKey) as? Bool == false)
