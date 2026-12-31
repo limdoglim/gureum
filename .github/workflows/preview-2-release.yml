@@ -1,0 +1,105 @@
+name: Package and publish Gureum Preview 2
+on:
+  push:
+    branches: [release/v1.13.3-preview.2]
+
+permissions: {}
+jobs:
+  preview:
+    if: github.repository == 'limdoglim/gureum' && github.event.created
+    runs-on: macos-26
+    timeout-minutes: 18
+    permissions:
+      contents: write
+    env:
+      SOURCE: 62fc19af24ca10b04da536cbfe670f289ac86ef1
+      TAG: v1.13.3-preview.2
+      ARCHIVE: GureumPreview-1.13.3-preview.2-arm64.zip
+    steps:
+      - name: Fetch the reviewed candidate and Preview 1
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin https://github.com/limdoglim/gureum.git
+          git ls-remote origin "refs/tags/$TAG" > "$RUNNER_TEMP/existing-tag"
+          test ! -s "$RUNNER_TEMP/existing-tag"
+          git fetch --no-tags --depth=1 origin "$SOURCE"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          git fetch --no-tags --depth=1 origin c23cdefda280a99ba1f88389eff7fb7db2656d03
+          mkdir "$RUNNER_TEMP/old"
+          git archive FETCH_HEAD OSXCore | tar -xf - -C "$RUNNER_TEMP/old"
+          test "$(uname -m)" = arm64
+          sw_vers
+          swift --version
+      - name: Verify the unpacked app and run the two input engines
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tools/distribution/package.sh "$RUNNER_TEMP/deps" "$RUNNER_TEMP/out"
+          unzip -tq "$RUNNER_TEMP/out/$ARCHIVE"
+          bash tools/window-check/compare.sh "$RUNNER_TEMP/deps" "$RUNNER_TEMP/old/OSXCore"
+          cd "$RUNNER_TEMP/deps"
+          grep -q $'^window-cg\tPASS\t12/12' window-check.tsv
+          grep -q $'^focus-total\t400\t400$' candidate-focus.tsv
+          grep -q $'^focus-total\t140\t400$' previous-focus.tsv
+          for test in menu-check retry-check memory-check; do
+            grep -q "^$test"$'\tPASS\t' candidate-focus.tsv
+          done
+          # A background command-line test may have no key window. Launch the
+          # test app through Launch Services as a regular app in a fresh process.
+          if ! grep -q $'^window-process\tPASS\t12/12' window-check.tsv; then
+            app=$(find "$RUNNER_TEMP/deps" -type d -name WindowCheck.app -print -quit)
+            test -n "$app"
+            plutil -replace LSUIElement -bool NO "$app/Contents/Info.plist"
+            codesign --force --sign - --timestamp=none "$app"
+            python3 - "$app" <<'PY'
+          from pathlib import Path
+          import subprocess, sys
+          out = Path("launch.tsv").resolve()
+          err = out.with_suffix(".log")
+          try:
+              subprocess.run(["/usr/bin/open", "-n", "-W", "--stdout", str(out), "--stderr", str(err),
+                              sys.argv[1], "--args", "--self-test"], check=True, timeout=60)
+          except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as e:
+              print(e)
+          if not out.is_file() or "window-check\t" not in out.read_text():
+              with out.open("a") as stream:
+                  stream.write("window-launch\tSKIP\tregular application launch unavailable\n")
+          PY
+            cat launch.tsv
+            if grep -q $'\tFAIL' launch.tsv; then exit 1; fi
+          fi
+          {
+            printf 'source\t%s\nmacOS\t%s\narch\t%s\n' "$SOURCE" "$(sw_vers -productVersion)" "$(uname -m)"
+            for data in window-check.tsv launch.tsv previous-focus.tsv candidate-focus.tsv previous-engine.tsv candidate-engine.tsv; do
+              if [[ -s "$data" ]]; then printf 'section\t%s\n' "$data"; cat "$data"; fi
+            done
+          } > "$RUNNER_TEMP/out/Preview2-arm64-tests.tsv"
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          구름 입력기의 비공식 시험판입니다. 새 창은 **영문**으로 시작하고 돌아온 창은 **마지막 한영 상태**를 복원합니다. 창 기록은 입력기를 실행하는 동안 최근 256개까지 유지합니다. 같은 창의 입력 칸과 브라우저 탭은 기록을 공유합니다.
+
+          **앱별 설정**은 해당 앱에서 입력 메뉴를 열어 ‘현재 앱’ 이름을 확인한 뒤 선택합니다. 기본 동작, 새 창 한글, 창 선택 시 항상 영문 또는 한글, 해당 앱에서 자동 전환 끄기 중에서 고를 수 있습니다. 같은 창에서는 수동 한영 전환이 유지됩니다.
+
+          **Apple Silicon · macOS 14 이상**에서 두벌식과 쿼티를 함께 등록해 사용하세요. 기존 구름과 별도로 설치합니다. 이전 미리보기 사용자는 앱을 백업한 다음 교체하고 다시 로그인하세요. 임시 서명 빌드로 Developer ID 서명과 Apple 공증이 없어 실행이 차단될 수 있습니다.
+
+          **비교 결과** — 같은 AppKit 시험에서 창 전환과 입력 400건 중 미리보기 1은 140건, 미리보기 2는 400건이 기대와 일치했습니다. 반대 모드가 전달되는 조건을 의도적으로 포함한 시험입니다. 실제 사용 중 오류율을 뜻하지 않습니다. 두 버전 모두 기존 경계 조건 16건과 일반 전환 100회를 통과했습니다. 시스템 입력 모드 통지와 두 앱의 ID는 시험 코드로 지정했습니다. 실제 사용자 앱에 키를 전송하지 않았습니다.
+
+          [설치와 복구](https://github.com/limdoglim/gureum/blob/v1.13.3-preview.2/tools/distribution/README.md) · [창별 시험 결과와 한계](https://github.com/limdoglim/gureum/blob/v1.13.3-preview.2/docs/window-modes/README.md)
+          NOTES
+          printf '\nApple Silicon 재검증은 첨부한 Preview2-arm64-tests.tsv에서 확인할 수 있습니다. SKIP은 해당 실행에서 검증하지 못한 항목입니다.\n' >> "$RUNNER_TEMP/notes.md"
+          cd "$RUNNER_TEMP/out"
+          printf '\nSHA-256\n\n    ' >> "$RUNNER_TEMP/notes.md"
+          shasum -a 256 "$ARCHIVE" >> "$RUNNER_TEMP/notes.md"
+      - name: Publish only a new prerelease of the pinned commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git ls-remote origin "refs/tags/$TAG" > "$RUNNER_TEMP/existing-tag"
+          test ! -s "$RUNNER_TEMP/existing-tag"
+          gh release create "$TAG" "$RUNNER_TEMP/out/$ARCHIVE" "$RUNNER_TEMP/out/Preview2-arm64-tests.tsv" --repo limdoglim/gureum \
+            --prerelease --target "$SOURCE" --title "구름 미리보기 1.13.3-preview.2 · 창별 한영 상태 복원" \
+            --notes-file "$RUNNER_TEMP/notes.md"
