@@ -6,8 +6,12 @@ on:
 permissions: {}
 jobs:
   preview:
-    if: github.repository == 'limdoglim/gureum' && github.event.created
-    runs-on: macos-26
+    if: github.repository == 'limdoglim/gureum' && github.event.before == '2957d7e742a986fe3b704c7b072de1044b9c147b'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     permissions:
       contents: write
@@ -23,7 +27,7 @@ jobs:
           git init -q .
           git remote add origin https://github.com/limdoglim/gureum.git
           git ls-remote origin "refs/tags/$TAG" > "$RUNNER_TEMP/existing-tag"
-          test ! -s "$RUNNER_TEMP/existing-tag"
+          if [[ -s "$RUNNER_TEMP/existing-tag" ]]; then test "$(cut -f1 "$RUNNER_TEMP/existing-tag")" = "$SOURCE"; fi
           git fetch --no-tags --depth=1 origin "$SOURCE"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$SOURCE"
@@ -99,7 +103,11 @@ jobs:
         run: |
           set -euo pipefail
           git ls-remote origin "refs/tags/$TAG" > "$RUNNER_TEMP/existing-tag"
-          test ! -s "$RUNNER_TEMP/existing-tag"
+          if [[ -s "$RUNNER_TEMP/existing-tag" ]]; then
+            test "$(cut -f1 "$RUNNER_TEMP/existing-tag")" = "$SOURCE"
+            echo "The same commit was already tagged by the first verified build."
+            exit 0
+          fi
           gh release create "$TAG" "$RUNNER_TEMP/out/$ARCHIVE" "$RUNNER_TEMP/out/Preview2-arm64-tests.tsv" --repo limdoglim/gureum \
             --prerelease --target "$SOURCE" --title "구름 미리보기 1.13.3-preview.2 · 창별 한영 상태 복원" \
             --notes-file "$RUNNER_TEMP/notes.md"
