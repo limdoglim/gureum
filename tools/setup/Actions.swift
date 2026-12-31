@@ -58,14 +58,14 @@ enum Setup {
   static func register() throws {
     try Installer.validate(installed)
     guard TISRegisterInputSource(installed as CFURL) == noErr else {
-      throw SetupError("등록을 시작하지 못했습니다. 다시 로그인한 뒤 자판을 추가하세요.")
+      throw SetupError("등록을 시작하지 못했습니다. ‘키보드 설정 열기’에서 두 자판을 직접 추가해 보세요.")
     }
     for name in [bundle, bundle + ".qwerty", bundle + ".han2"] {
       let filter = [kTISPropertyInputSourceID: name] as CFDictionary
       guard
         let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
         let source = list.first
-      else { throw SetupError("입력기가 아직 목록에 없습니다. 다시 로그인한 뒤 확인하세요.") }
+      else { throw SetupError("입력기가 아직 목록에 없습니다. 잠시 뒤 다시 시도하거나 키보드 설정에서 추가하세요.") }
       if TISEnableInputSource(source) != noErr {
         throw SetupError("시스템 설정에서 구름 미리보기 추가를 승인하고 다시 확인하세요.")
       }

@@ -41,7 +41,8 @@ struct Guide: View {
   @GuideState private var stale = false
   @GuideState private var busy = false
   @GuideState private var probing = false
-  @GuideState private var retry = false
+  @GuideState private var retry = UserDefaults.standard.bool(forKey: "RestartPending")
+  @GuideState private var confirmedApp: NSRunningApplication?
   @GuideState private var installDialog = false
   @GuideState private var caps: Bool
   @GuideState private var demo = "caps"
@@ -84,15 +85,29 @@ struct Guide: View {
     d = Diagnostics.read()
     prefs.reload()
     guard !busy, !probing, bundled, d.installedVersion == Setup.version else { return }
-    if !d.running {
-      if !retry { stale = false }
-    } else if !retry, let app = try? Restart.capture() {
+    do {
+      guard let app = try Restart.capture() else {
+        confirmedApp = nil
+        stale = retry
+        return
+      }
+      if let confirmedApp, confirmedApp.isEqual(app), !confirmedApp.isTerminated { return }
       probing = true
       Task { @MainActor in
         let verified = await Restart.confirm(app)
-        if !busy && !app.isTerminated { stale = !verified }
+        if !busy && !app.isTerminated {
+          stale = !verified
+          if verified {
+            confirmedApp = app
+            retry = false
+            UserDefaults.standard.removeObject(forKey: "RestartPending")
+          }
+        }
         probing = false
       }
+    } catch let issue {
+      stale = true
+      error = issue.localizedDescription
     }
   }
   private func go(_ next: Page) {
@@ -137,6 +152,7 @@ struct Guide: View {
           installed = true
         }
         if old != nil || resume {
+          UserDefaults.standard.set(true, forKey: "RestartPending")
           let movedBeforeUpdate =
             old?.bundleURL?.standardizedFileURL.path != Setup.installed.standardizedFileURL.path
           _ = try await Restart.apply(
@@ -147,12 +163,20 @@ struct Guide: View {
           hint = now.han2 && now.qwerty ? "설치했습니다. 구름 자판을 선택해 주세요." : "설치했습니다. 두 자판을 추가해 주세요."
         }
         UserDefaults.standard.removeObject(forKey: "UpdatedWhileRunning")
+        UserDefaults.standard.removeObject(forKey: "RestartPending")
         stale = false
         retry = false
       } catch let issue {
         if !installed { try? await selection?.restore() }
-        retry = installed
-        stale = installed
+        var pending = installed
+        if installed, let app = try? Restart.capture(), await Restart.confirm(app) {
+          pending = false
+          confirmedApp = app
+          hint = "새 입력기가 실행 중입니다."
+        }
+        retry = pending
+        stale = pending
+        UserDefaults.standard.set(pending, forKey: "RestartPending")
         error = issue.localizedDescription
       }
     }
@@ -318,8 +342,8 @@ struct Guide: View {
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification))
     { _ in
       foreground = true
-      refresh()
       error = ""
+      refresh()
     }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification))
     { _ in

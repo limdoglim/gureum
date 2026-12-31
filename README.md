@@ -5,7 +5,7 @@
 
 # 구름 입력기
 
-> **이 포크의 비공식 미리보기** · [환경설정 화면과 ABC 전환 시험](docs/preview-3/README.md) · [설치와 복구](tools/distribution/README.md) · [창 전환 비교 결과](docs/window-modes/README.md) · [이전 시험](docs/ime-stability/README.md) · [릴리스](https://github.com/limdoglim/gureum/releases)
+> **이 포크의 비공식 미리보기** · [로그아웃 없이 업데이트](docs/preview-4/README.md) · [환경설정 화면과 ABC 전환 시험](docs/preview-3/README.md) · [설치와 복구](tools/distribution/README.md) · [창 전환 비교 결과](docs/window-modes/README.md) · [이전 시험](docs/ime-stability/README.md) · [릴리스](https://github.com/limdoglim/gureum/releases)
 >
 > Apple Silicon용 두벌식·쿼티 시험판입니다. 새 창에서는 영문으로 시작하고 기존 창은 마지막 한영 상태를 복원합니다. ZIP에서 **GureumSetup.app**을 열면 설치와 자판 등록을 안내합니다. **환경설정**에서 앱별로 동작을 바꾸고, Caps Lock을 F19로 연결해 ABC에서 두벌식으로 바로 전환할 수 있습니다. 미리보기 앱은 기존 구름과 분리되어 있습니다. 아래 원 프로젝트의 Homebrew 안내는 공식판 설치용입니다.
 
