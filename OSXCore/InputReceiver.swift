@@ -126,8 +126,12 @@ public class InputReceiver: InputTextDelegate {
         if result.action != .cancel {
           // changeLayout has already flushed the previous composer into its queue.
           commitCompositionEvent(sender)
-          if case .layout(let mode) = result.action, layout != .toggleByCapsLock {
-            controller.requestMode(mode, client: sender)
+          if case .layout(let mode) = result.action {
+            if layout == .toggleByCapsLock {
+              WindowModes.shared.remember(mode, from: controller)
+            } else {
+              controller.requestMode(mode, client: sender)
+            }
           }
         } else {
           cancelCompositionEvent()

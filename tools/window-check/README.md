@@ -4,9 +4,7 @@ macOS 14 이상 Apple Silicon Mac에서, 포크의 소스 저장소 루트를 �
 
 ```sh
 dir=$(mktemp -d /tmp/gureum-window-check.XXXXXXXX)
-xcrun swiftc -swift-version 5 -target arm64-apple-macosx14.0 -O \
-  OSXCore/WindowModePolicy.swift OSXCore/FrontWindow.swift tools/window-check/main.swift -o "$dir/window-check"
-"$dir/window-check" --self-test
+bash tools/window-check/probe.sh "$dir"
 ```
 
 동일 제목의 NSWindow 세 개와 NSTextView 네 개로 12번 이동한다. 각 이동에서 입력 초점(first responder)을 검사하고, 해당 창 객체의 식별자를 실제 WindowModePolicy에 전달한다. 새 창, 같은 창 안의 입력 칸 이동, 기존 창 복원, 앱별 규칙, 창 기록 삭제를 검사한다. 언어는 시험 프로세스의 변수로만 반영한다. 키를 전송하거나 시스템 입력 소스를 변경하지 않는다.
@@ -14,6 +12,7 @@ xcrun swiftc -swift-version 5 -target arm64-apple-macosx14.0 -O \
 - `window`는 각 입력 칸의 포커스와 정책 결과를 표시한다. 전부 통과하면 24건이다.
 - `window-key`는 실제 앱의 키 윈도우가 의도와 일치한 횟수다. 창 활성화가 제한된 환경이라면 불완전한 시스템 포커스 검증을 SKIP으로 표시한다.
 - `window-cg`는 입력기 본체의 FrontWindow로 자기 PID의 전면 창을 조회한 결과다. 화면 갱신이 늦으면 25ms 간격으로 최대 10회 더 확인한다. NSWindow.windowNumber와 다르면 실패다. 창 목록에서 후보를 찾을 수 없을 때만 SKIP으로 기록하고 AppKit의 창 번호를 사용해 나머지 정책 시험을 수행한다.
+- `window-process`는 별도 프로세스에서 시험 앱의 번들 ID와 실제 전면 앱을 대조하고 PID와 창 번호가 모두 일치하는지 확인한다. 다른 앱 ID를 전달하면 선택되지 않아야 한다.
 - 종료 코드 1은 검사 실패, 2는 잘못된 인자다. 0이어도 SKIP은 통과에 포함하지 않는다. 실제 IMK 처리와 다른 앱의 첫 글자 입력은 별도로 확인해야 한다.
 
 ## 입력 엔진 비교

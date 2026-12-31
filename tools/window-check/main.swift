@@ -3,6 +3,33 @@
 import AppKit
 import CoreGraphics
 
+// The observer never activates itself. Only inspect the dedicated test app
+// that launched this process, using the same resolver that the IME uses.
+private let probeID = "org.gureum.window-check"
+if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--observe-parent",
+  let expected = CGWindowID(CommandLine.arguments[2])
+{
+  let pid = getppid()
+  guard NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == probeID else { exit(2) }
+  let result = FrontWindow.current(for: probeID)
+  if let result {
+    guard result.pid == pid && result.id == expected else { exit(1) }
+    guard FrontWindow.current(for: probeID + ".other") == nil else { exit(1) }
+    exit(0)
+  }
+  exit(2)
+}
+
+private func observeFromChild(_ number: CGWindowID) -> Int32 {
+  guard Bundle.main.bundleIdentifier == probeID else { return 2 }
+  let observer = Process()
+  observer.executableURL = Bundle.main.executableURL
+  observer.arguments = ["--observe-parent", String(number)]
+  do { try observer.run() } catch { return 1 }
+  observer.waitUntilExit()
+  return observer.terminationStatus
+}
+
 guard Array(CommandLine.arguments.dropFirst()) == ["--self-test"] else {
   print("Usage: window-check --self-test   (briefly opens three local test windows)")
   exit(2)
@@ -36,6 +63,7 @@ private func probe() -> Int32 {
   let b = field(windows[1]), c = field(windows[2])
   var policy = WindowModePolicy<CGWindowID>()
   var current = WindowLanguage.korean
+  var crossMatched = 0, crossSkipped = 0
   var passed = 0, failed = 0, keyCount = 0, visits = 0, matched = 0, unavailable = 0
 
   func check(_ name: String, _ valid: Bool) {
@@ -79,6 +107,14 @@ private func probe() -> Int32 {
       unavailable += 1
     }
 
+    switch observeFromChild(number) {
+    case 0: crossMatched += 1
+    case 2: crossSkipped += 1
+    default:
+      print("window-process\t\(label)\tFAIL")
+      failed += 1
+    }
+
     // Still verify AppKit and the policy if enumeration is unavailable.
     let request = policy.focus(found ?? number, app: "org.gureum.window-check", rule: rule)
     if let request { current = request }
@@ -108,6 +144,8 @@ private func probe() -> Int32 {
   if let id = CGWindowID(exactly: windows[2].windowNumber) { policy.forget(id) }
   visit(c, "forgotten-c", .standard, .english)
 
+  let processResult = crossMatched == visits ? "PASS" : (crossMatched + crossSkipped == visits ? "SKIP" : "FAIL")
+  print("window-process\t\(processResult)\t\(crossMatched)/\(visits) matching frontmost app, PID and window ID\t\(crossSkipped) unavailable")
   let cgResult = matched == visits ? "PASS" : (matched + unavailable == visits ? "SKIP" : "FAIL")
   print("window-key\t\(keyCount == visits ? "PASS" : "SKIP")\t\(keyCount)/\(visits) key windows")
   print("window-cg\t\(cgResult)\t\(matched)/\(visits) matching IDs\t\(unavailable) unavailable")

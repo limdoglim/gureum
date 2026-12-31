@@ -43,6 +43,7 @@ final class WindowModes {
   private var firstKey = false
   private var activatedAt: TimeInterval = 0
   private weak var unresolved: InputController?
+  private var manualChoice: WindowLanguage?
   private var retryAfter: TimeInterval = 0
   private var restoring = false
 
@@ -54,7 +55,8 @@ final class WindowModes {
     #if !GUREUM_WINDOW_TEST
       let events = NSWorkspace.shared.notificationCenter
       for notification in [
-        NSWorkspace.didActivateApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
+        NSWorkspace.didActivateApplicationNotification,
+        NSWorkspace.didTerminateApplicationNotification,
       ] {
         observing.append(
           events.addObserver(forName: notification, object: nil, queue: .main) { [weak self] note in
@@ -88,11 +90,12 @@ final class WindowModes {
 
   func invalidate() {
     unresolved = nil
+    manualChoice = nil
     revision &+= 1
   }
 
   func leave(_ controller: InputController) {
-    guard owner === controller else { return }
+    guard owner === controller || unresolved === controller else { return }
     // IMK can replace the controller when moving between fields of the same window.
     owner = nil
     invalidate()
@@ -109,16 +112,20 @@ final class WindowModes {
 
   /// Recheck on activation and immediately before the first key. macOS may
   /// deliver its initial mode after activateServer. Never replay the character.
-  func prepare(_ controller: InputController, client: IMKTextInput & IMKUnicodeTextInput,
-               activation: Bool) {
+  func prepare(
+    _ controller: InputController, client: IMKTextInput & IMKUnicodeTextInput,
+    activation: Bool, modifierOnly: Bool = false
+  ) {
     guard !restoring, !controller.receiver.inputting, WindowModeSettings.enabled else { return }
     let now = ProcessInfo.processInfo.systemUptime
     let rebind = owner !== controller
     let pending = firstKey
-    let check = activation || pending || rebind || revision != checkedRevision || now - lastKey > 0.35
+    let check =
+      activation || pending || rebind || revision != checkedRevision || now - lastKey > 0.35
     if !activation { lastKey = now }
     guard check else { return }
     if !activation && unresolved === controller && now < retryAfter { return }
+    if activation || unresolved !== controller { manualChoice = nil }
     guard let key = resolve(client) else {
       // Unknown focus is never a reason to change the user's input source.
       owner = nil
@@ -131,12 +138,16 @@ final class WindowModes {
     checkedRevision = revision
     let rule = WindowModeSettings.rule(for: key.bundle)
     let moved = history.active != key
-    let target = history.focus(key, app: key.bundle, rule: rule)
+    history.focus(key, app: key.bundle, rule: rule)
+    // A direct toggle while the window list was unavailable takes precedence.
+    if let manualChoice { history.remember(manualChoice) }
+    manualChoice = nil
     owner = controller
-    firstKey = activation
-    if activation { activatedAt = now }
+    // Releasing Command after opening a window is not the first typed key.
+    firstKey = activation || (modifierOnly && (pending || moved || rebind))
+    if activation || moved || rebind { activatedAt = now }
     if moved && rule != .disabled { controller.resetForWindowChange() }
-    guard rule != .disabled, let language = target ?? history.current,
+    guard rule != .disabled, let language = history.current,
       moved || activation || rebind || pending,
       !(controller.receiver.composer.delegate is SearchComposer),
       controller.receiver.composer.composedString.isEmpty
@@ -151,11 +162,13 @@ final class WindowModes {
   }
 
   func remember(_ mode: String, from controller: InputController) {
-    guard !restoring, owner === controller, history.active != nil else { return }
-    if RomanComposer.ComposerType(inputMode: mode) != nil {
-      history.remember(.english)
-    } else if GureumInputSource(rawValue: mode) != nil {
-      history.remember(.korean)
+    guard !restoring, GureumInputSource(rawValue: mode) != nil else { return }
+    let language: WindowLanguage =
+      RomanComposer.ComposerType(inputMode: mode) != nil ? .english : .korean
+    if owner === controller {
+      history.remember(language)
+    } else if unresolved === controller {
+      manualChoice = language
     }
   }
 

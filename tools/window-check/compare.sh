@@ -5,9 +5,7 @@ work=${1:?absolute work directory}
 old=${2:?absolute path to Preview 1 OSXCore}
 export FRAMEWORKS="$work/Frameworks"
 export GUREUM_COMMON_MARK=1
-xcrun swiftc -swift-version 5 -target arm64-apple-macosx14.0 -O \
-  OSXCore/WindowModePolicy.swift OSXCore/FrontWindow.swift tools/window-check/main.swift -o "$work/window-check"
-"$work/window-check" --self-test | tee "$work/window-check.tsv"
+bash tools/window-check/probe.sh "$work" | tee "$work/window-check.tsv"
 for kind in previous candidate; do
   src="$old"
   if [[ "$kind" == candidate ]]; then src="$PWD/OSXCore"; fi

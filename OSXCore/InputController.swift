@@ -137,7 +137,8 @@ extension InputController {  // IMKServerInputHandleEvent
     let client = asClient(sender)
 
     if event.type == .keyDown || event.type == .flagsChanged {
-      WindowModes.shared.prepare(self, client: client, activation: false)
+      WindowModes.shared.prepare(
+        self, client: client, activation: false, modifierOnly: event.type == .flagsChanged)
       if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) {
         WindowModes.shared.invalidate()
       }
@@ -305,8 +306,8 @@ extension InputController {  // IMKCustomCommands
       let copy = original.copy() as? NSMenu
     else { return nil }
     let app = NSWorkspace.shared.frontmostApplication
-    windowMenu.install(on: copy, pid: app?.processIdentifier, bundle: app?.bundleIdentifier,
-                       name: app?.localizedName)
+    windowMenu.install(
+      on: copy, pid: app?.processIdentifier, bundle: app?.bundleIdentifier, name: app?.localizedName)
     return copy
   }
 

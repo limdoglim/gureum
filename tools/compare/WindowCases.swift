@@ -33,6 +33,15 @@ private final class Editor {
     }
   }
 
+  func releaseCommand() {
+    let event = NSEvent.keyEvent(
+      with: .flagsChanged, location: .zero, modifierFlags: [],
+      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+      context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false,
+      keyCode: UInt16(KeyCode.command.rawValue))!
+    _ = im.handle(event, client: view)
+  }
+
   func choose(_ mode: String) {
     if im.receiver.composer.inputMode != mode { press(.space, " ", .shift) }
     precondition(im.receiver.composer.inputMode == mode)
@@ -65,7 +74,7 @@ func windowCases(rounds: Int) {
     count += 1
     results[name, default: 0] += result ? 1 : 0
   }
-  for _ in 0..<rounds {
+  for round in 0..<rounds {
     autoreleasepool {
       #if CANDIDATE_WINDOWS
         WindowModeSettings.enabled = true
@@ -100,7 +109,10 @@ func windowCases(rounds: Int) {
           WindowModes.shared.prepare(editor.im, client: editor.view, activation: true)
           if let old, old !== editor { WindowModes.shared.leave(old.im) }
         #endif
-        if late { editor.report(reported) }
+        if late {
+          editor.releaseCommand()
+          editor.report(reported)
+        }
         check(name, editor.typeAndCheck(expected))
         old = editor
       }
@@ -145,6 +157,19 @@ func windowCases(rounds: Int) {
         WindowModeSettings.enabled = false
       #endif
       visit("disabled-global", a, ko, ko)
+      #if CANDIDATE_WINDOWS
+        if round == 0 {
+          WindowModeSettings.enabled = true
+          WindowModes.shared.testWindow = nil
+          a.report(en)
+          a.choose(ko)
+          WindowModes.shared.testWindow = FrontWindow(
+            bundle: app1, pid: getpid(), id: CGWindowID(a.window.windowNumber))
+          Thread.sleep(forTimeInterval: 0.17)
+          precondition(a.typeAndCheck(ko))
+          print("retry-check\tPASS\tmanual selection before window identification")
+        }
+      #endif
     }
   }
   for name in results.keys.sorted() { print("focus",name,results[name]!,rounds,separator:"\t") }

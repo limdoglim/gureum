@@ -30,7 +30,8 @@ final class WindowModeMenu {
     toggle.state = WindowModeSettings.enabled ? .on : .off
     note(WindowModeSettings.enabled ? "다음에 창을 선택할 때 적용됩니다" : "자동 전환이 꺼져 있어도 앱별 설정은 유지됩니다")
     choices.removeAll(keepingCapacity: true)
-    guard let pid, pid > 0, let bundle, !bundle.isEmpty, bundle != Bundle.main.bundleIdentifier else {
+    guard let pid, pid > 0, let bundle, !bundle.isEmpty, bundle != Bundle.main.bundleIdentifier
+    else {
       note("규칙을 설정할 앱을 선택한 뒤 메뉴를 다시 여세요")
       return
     }
