@@ -44,7 +44,7 @@ else
   export FRAMEWORKS="$work/deps/Frameworks"
   bash "$root/compare/deps.sh" "$work/deps"
   bash "$root/distribution/hangul.sh" "$work/deps"
-  GUREUM_CAPS_PROBE=1 bash "$root/preview/build.sh" "$work/deps" "$package"
+  bash "$root/preview/build.sh" "$work/deps" "$package"
   mkdir -p "$package/build"
   xcrun swiftc -swift-version 5 -O "$root"/live-check/{main,TextEdit}.swift -o "$package/build/GureumLiveCheck"
   codesign --force --sign - --timestamp=none "$package/build/GureumLiveCheck"
@@ -96,6 +96,10 @@ if "$package/build/GureumLiveCheck" --preview --dry-run; then
   "$work/check" --preview --live --trials 3 || { echo "TextEdit live check incomplete"; status=4; }
 else
   echo "TextEdit unavailable"
+fi
+if [[ $1 == 3 ]]; then
+  xcrun swiftc -swift-version 5 -parse-as-library "$src/SettingsCheck.swift" -o "$work/settingscheck"
+  "$work/settingscheck" || status=5
 fi
 # Read only system diagnostics for the test input method, never typed text.
 if [[ $status != 0 ]]; then

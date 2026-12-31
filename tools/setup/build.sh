@@ -1,0 +1,39 @@
+#!/bin/bash
+# Builds the embedded settings window first, then a separate copy with a signed installer payload.
+set -euo pipefail
+kind=$1
+preview=$2
+out=$3
+cache=$4
+here=$(cd "$(dirname "$0")" && pwd)
+case "$kind" in
+  settings) name=GureumSettings; title="구름 환경설정" ;;
+  setup) name=GureumSetup; title="구름 설정 도우미" ;;
+  *) exit 2 ;;
+esac
+bundle="$out/$name.app"
+[[ ! -e "$bundle" && ! -L "$bundle" && -f "$preview/Contents/Info.plist" ]]
+contents="$bundle/Contents"
+mkdir -p "$contents/MacOS" "$contents/Resources"
+icon=GureumPreview.icns
+cp -X "$preview/Contents/Resources/$icon" "$contents/Resources/$icon"
+python3 - "$contents/Info.plist" "$kind" "$name" "$title" <<'PY'
+import plistlib, sys
+path, kind, name, title = sys.argv[1:]
+with open(path, "wb") as f:
+    plistlib.dump(dict(CFBundleName=title, CFBundleDisplayName=title, CFBundleExecutable=name,
+                       CFBundleIdentifier="org.youknowone.Gureum.preview." + kind,
+                       CFBundleDevelopmentRegion="ko", CFBundleIconFile="GureumPreview.icns",
+                       CFBundlePackageType="APPL", CFBundleVersion="113.3.3",
+                       CFBundleShortVersionString="1.13.3", LSMinimumSystemVersion="14.0",
+                       NSHighResolutionCapable=True, NSPrincipalClass="NSApplication"), f)
+PY
+if [[ $kind == settings ]]; then
+  xcrun swiftc -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macosx14.0" \
+    -module-cache-path "$cache" "$here"/*.swift -o "$contents/MacOS/$name"
+else
+  cp -X "$preview/Contents/Helpers/GureumSettings.app/Contents/MacOS/GureumSettings" "$contents/MacOS/$name"
+  cp -RX "$preview" "$contents/Resources/"
+fi
+codesign --force --sign - --timestamp=none "$bundle"
+codesign --verify --deep --strict "$bundle"

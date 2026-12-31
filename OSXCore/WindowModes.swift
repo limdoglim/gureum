@@ -48,14 +48,14 @@ final class WindowModes {
   private var restoring = false
 
   #if GUREUM_PREVIEW
-    private var abcEntry: (target: FrontWindow, deadline: TimeInterval)?
+    private var shortcutEntry: (target: FrontWindow, mode: WindowLanguage, deadline: TimeInterval)?
 
-    func beginABCEntry(_ window: FrontWindow) {
-      abcEntry = (window, ProcessInfo.processInfo.systemUptime + 1.0)
+    func beginShortcutEntry(_ window: FrontWindow, mode: WindowLanguage) {
+      shortcutEntry = (window, mode, ProcessInfo.processInfo.systemUptime + 1.0)
       revision &+= 1
     }
 
-    func cancelABCEntry() { abcEntry = nil }
+    func cancelShortcutEntry() { shortcutEntry = nil }
   #endif
 
   #if GUREUM_WINDOW_TEST
@@ -91,7 +91,7 @@ final class WindowModes {
 
   func reset(app: String? = nil) {
     #if GUREUM_PREVIEW
-      cancelABCEntry()
+      cancelShortcutEntry()
     #endif
     if let app {
       history.discard { _, id in id == app }
@@ -157,10 +157,10 @@ final class WindowModes {
     if let manualChoice { history.remember(manualChoice) }
     manualChoice = nil
     #if GUREUM_PREVIEW
-      if let entry = abcEntry {
-        abcEntry = nil
+      if let entry = shortcutEntry {
+        shortcutEntry = nil
         if entry.target == key, now <= entry.deadline {
-          history.remember(.korean)
+          history.remember(entry.mode)
         }
       }
     #endif

@@ -31,7 +31,10 @@ xcrun swiftc "${compiler[@]}" -swift-version 5 tools/live-check/{main,TextEdit}.
 for exe in "$package"/build/*; do
   codesign --force --sign - --timestamp=none "$exe"
 done
-for dir in live-check right-key preview compare distribution window-check; do
+bash tools/setup/build.sh setup "$package/GureumPreview.app" "$package" "$work/modules/cache"
+xcrun swiftc "${compiler[@]}" -swift-version 5 -D GUREUM_INSTALLER_TEST \
+  tools/setup/{Installer,InstallerTest}.swift -o "$stage/install-test"
+for dir in setup live-check right-key preview compare distribution window-check; do
   mkdir -p "$package/tools/$dir"
   for file in tools/"$dir"/*.{md,swift,py,sh}; do
     if [[ -f "$file" ]]; then cp -X "$file" "$package/tools/$dir/"; fi
@@ -44,6 +47,10 @@ ditto --norsrc --noextattr -c -k --keepParent "$package" "$stage/test.zip"
 ditto -x -k "$stage/test.zip" "$stage/check"
 cd "$stage/check/$name"
 codesign --verify --deep --strict --verbose=2 GureumPreview.app
+codesign --verify --deep --strict GureumSetup.app
+GureumSetup.app/Contents/MacOS/GureumSetup --self-test
+GureumPreview.app/Contents/Helpers/GureumSettings.app/Contents/MacOS/GureumSettings --self-test
+"$stage/install-test" "$PWD/GureumPreview.app"
 for exe in build/*; do
   codesign --verify --strict "$exe"
   "$exe" --self-test

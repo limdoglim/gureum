@@ -46,6 +46,7 @@ xcrun swiftc -swift-version 5 "${extra[@]}" -O -whole-module-optimization -modul
   "$stage"/sources/*.swift "$root/Preferences/TISInputSource+.swift" "$here/PreviewCaps.swift" "$here/main.swift" -o "$exe"
 plutil -lint "$contents/Info.plist" "$contents"/Resources/*.lproj/InfoPlist.strings
 codesign --force --sign - --timestamp=none "$fw"
+bash "$root/tools/setup/build.sh" settings "$app" "$contents/Helpers" "$stage/cache"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 otool -L "$exe"

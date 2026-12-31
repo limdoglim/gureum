@@ -1,0 +1,628 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+private typealias GuideState<Value> = SwiftUI.State<Value>
+private let blue = Color(red: 0.15, green: 0.38, blue: 0.84)
+private let tile = Color(nsColor: .controlBackgroundColor)
+private enum Page: String, CaseIterable, Identifiable {
+  case guide = "설정 도우미"
+  case keys = "한영 전환"
+  case apps = "창과 앱"
+  case test = "입력 테스트"
+  var id: Self { self }
+  var icon: String {
+    switch self {
+    case .guide: "wand.and.stars"
+    case .keys: "keyboard"
+    case .apps: "macwindow.on.rectangle"
+    case .test: "text.cursor"
+    }
+  }
+}
+
+extension View {
+  fileprivate func panel() -> some View {
+    self.padding(15).frame(maxWidth: .infinity, alignment: .leading)
+      .background(tile, in: RoundedRectangle(cornerRadius: 13))
+      .overlay(RoundedRectangle(cornerRadius: 13).stroke(.primary.opacity(0.09)))
+  }
+}
+
+@MainActor
+struct Guide: View {
+  @StateObject private var prefs = Preferences()
+  @GuideState private var d = Diagnostics.read()
+  @GuideState private var page: Page
+  @GuideState private var appID: String
+  @GuideState private var error = ""
+  @GuideState private var hint = ""
+  @GuideState private var backup: URL?
+  @GuideState private var stale = false
+  @GuideState private var installDialog = false
+  @GuideState private var caps: Bool
+  @GuideState private var demo = "caps"
+  @GuideState private var armed = false
+  @GuideState private var typed = ""
+  @GuideState private var passed = false
+  @GuideState private var verifying = false
+  @GuideState private var foreground = true
+  @FocusState private var editing: Bool
+  private let ruleNames = [
+    ("standard", "새 창 영문 · 기존 창 복원"), ("newKorean", "새 창 한글 · 기존 창 복원"),
+    ("enterEnglish", "창을 선택할 때마다 영문"), ("enterKorean", "창을 선택할 때마다 한글"),
+    ("disabled", "이 앱에서 자동 전환 끄기"),
+  ]
+  private let bundled = FileManager.default.fileExists(atPath: Setup.payload.path)
+  init(section: String, target: String) {
+    let snapshot = Diagnostics.read()
+    _page = State(
+      initialValue: section == "apps"
+        ? .apps : section == "keys" ? .keys : section == "test" ? .test : .guide)
+    _appID = State(initialValue: target)
+    _caps = State(initialValue: snapshot.previewEnabled || snapshot.capsToF19 == true)
+  }
+
+  private var ready: Bool { d.installedVersion == Setup.version && d.han2 && d.qwerty && !stale }
+  private var keyboardReady: Bool {
+    ready
+      && ((!caps && prefs.space)
+        || (caps && d.previewEnabled && d.previousF19 != true && (d.capsToF19 == true || passed)))
+  }
+  private var selected: String {
+    switch d.selected {
+    case Setup.bundle + ".qwerty": "구름 쿼티"
+    case Setup.bundle + ".han2": "구름 두벌식"
+    case "com.apple.keylayout.ABC": "ABC"
+    default: "다른 입력 소스"
+    }
+  }
+  private func refresh() {
+    d = Diagnostics.read()
+    prefs.reload()
+    if !d.running {
+      stale = false
+      UserDefaults.standard.removeObject(forKey: "UpdatedWhileRunning")
+    } else if let updated = UserDefaults.standard.object(forKey: "UpdatedWhileRunning") as? Date {
+      stale = NSRunningApplication.runningApplications(withBundleIdentifier: Setup.bundle)
+        .contains { ($0.launchDate ?? .distantPast) < updated }
+    }
+  }
+  private func go(_ next: Page) {
+    error = ""
+    hint = ""
+    armed = false
+    typed = ""
+    verifying = false
+    page = next
+    refresh()
+  }
+  private func enableCaps(_ on: Bool) {
+    error = ""
+    hint = ""
+    do {
+      try Setup.setF19(on)
+      caps = on
+      passed = false
+      refresh()
+    } catch let issue {
+      error = issue.localizedDescription
+      refresh()
+    }
+  }
+  private func install() {
+    do {
+      backup = try Installer.install(source: Setup.payload, destination: Setup.installed)
+      stale = d.running
+      if stale { UserDefaults.standard.set(Date(), forKey: "UpdatedWhileRunning") }
+      refresh()
+      hint = stale ? "" : "설치했습니다. 두 자판을 추가해 주세요."
+    } catch let issue { error = issue.localizedDescription }
+  }
+  private func register() {
+    error = ""
+    do {
+      try Setup.register()
+      hint = "macOS가 승인을 요청하면 구름 미리보기 이름을 확인하고 허용하세요."
+    } catch let issue { error = issue.localizedDescription }
+    refresh()
+  }
+  private func resetTest() {
+    error = ""
+    hint = ""
+    passed = false
+    armed = false
+    typed = ""
+    verifying = true
+    editing = true
+    prepareField(wake: caps && !d.running)
+  }
+  private func prepareField(wake: Bool) {
+    // Request the intended source only after the test field has focus.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+      guard page == .test, verifying, editing, NSApp.isActive else {
+        verifying = false
+        return
+      }
+      if wake {
+        guard Diagnostics.selectQwerty() else {
+          error = "먼저 입력 메뉴에서 구름 미리보기 쿼티를 선택해 주세요."
+          verifying = false
+          return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
+          guard page == .test, verifying else { return }
+          prepareField(wake: false)
+        }
+        return
+      }
+      guard caps ? Diagnostics.selectABC() : Diagnostics.selectQwerty() else {
+        error = "시작 자판을 선택하지 못했습니다. 자판 등록 상태를 확인하세요."
+        verifying = false
+        return
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+        guard page == .test, verifying else { return }
+        refresh()
+        armed =
+          editing && d.selected == (caps ? "com.apple.keylayout.ABC" : Setup.bundle + ".qwerty")
+        if !armed { error = "시작 자판을 확인할 수 없습니다. 입력 칸을 클릭하고 다시 시도하세요." }
+        verifying = false
+      }
+    }
+  }
+
+  var body: some View {
+    HStack(spacing: 0) {
+      VStack(alignment: .leading, spacing: 6) {
+        HStack(spacing: 10) {
+          Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 43, height: 43)
+          VStack(alignment: .leading, spacing: 3) {
+            Text("구름").font(.title2.bold())
+            Text("미리보기 3").font(.caption).foregroundStyle(.secondary)
+          }
+        }.padding(.bottom, 21)
+        ForEach(Page.allCases) { p in
+          Button {
+            go(p)
+          } label: {
+            HStack(spacing: 10) {
+              Image(systemName: p.icon).frame(width: 21)
+              Text(p.rawValue).fontWeight(p == page ? .semibold : .regular)
+              Spacer()
+            }.padding(.horizontal, 10).frame(height: 36)
+              .background(p == page ? blue : .clear, in: RoundedRectangle(cornerRadius: 9))
+              .foregroundStyle(p == page ? Color.white : Color.primary)
+              .contentShape(Rectangle())
+          }.buttonStyle(.plain).accessibilityLabel(Text(p.rawValue))
+            .accessibilityIdentifier("gureum.sidebar." + p.rawValue)
+            .accessibilityAddTraits(p == page ? .isSelected : [])
+        }
+        Spacer()
+        Divider()
+        HStack {
+          Circle().fill(selected.hasPrefix("구름") ? Color.green : .secondary).frame(
+            width: 7, height: 7)
+          Text(selected).font(.callout)
+          Spacer()
+          Button {
+            error = ""
+            hint = ""
+            refresh()
+          } label: {
+            Image(systemName: "arrow.clockwise")
+          }
+          .help("설정 다시 확인").accessibilityLabel("설정 다시 확인").buttonStyle(.plain)
+        }.padding(.top, 8).padding(.horizontal, 6)
+        Text("1.13.3-preview.3").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+          .padding(6)
+      }.padding(17).frame(width: 185).background(.primary.opacity(0.028))
+      Divider()
+      ScrollView {
+        VStack(alignment: .leading, spacing: 16) {
+          if !error.isEmpty || prefs.errorMessage != nil {
+            Label(
+              error.isEmpty ? (prefs.errorMessage ?? "") : error,
+              systemImage: "exclamationmark.triangle.fill"
+            )
+            .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+          }
+          if !hint.isEmpty { Label(hint, systemImage: "info.circle").foregroundStyle(.secondary) }
+          if page != .guide && !ready {
+            HStack {
+              Text("설치와 두 자판 등록을 먼저 확인하세요.")
+              Spacer()
+              Button("설정 도우미") { go(.guide) }
+            }.panel()
+          }
+          switch page {
+          case .guide: checklist
+          case .keys: keys
+          case .apps: apps
+          case .test: exercise
+          }
+        }.padding(27).frame(maxWidth: .infinity, alignment: .leading)
+      }.id(page)
+    }
+    .frame(
+      minWidth: 765, idealWidth: 805, maxWidth: .infinity, minHeight: 560, idealHeight: 624,
+      maxHeight: .infinity
+    )
+    .background(Color(nsColor: .windowBackgroundColor))
+    .tint(blue)
+    .alert(
+      d.installedVersion == nil ? "구름 미리보기를 설치할까요?" : "이전 미리보기를 백업하고 업데이트할까요?",
+      isPresented: $installDialog
+    ) {
+      Button("취소", role: .cancel) {}
+      Button("계속") {
+        error = ""
+        install()
+      }
+    } message: {
+      Text("사용자 계정의 입력기 폴더에 설치합니다. 기존 공식 구름과 macOS 단축키는 그대로 유지됩니다.")
+    }
+    .onAppear { refresh() }
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification))
+    { _ in
+      foreground = true
+      refresh()
+      error = ""
+    }
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification))
+    { _ in
+      foreground = false
+      armed = false
+      verifying = false
+    }
+    .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
+      if foreground && (page == .guide || page == .test) { refresh() }
+    }
+    .onReceive(
+      DistributedNotificationCenter.default().publisher(
+        for: .init("org.youknowone.Gureum.preview.Navigate"))
+    ) { note in
+      guard let route = note.object as? String else { return }
+      if route == "keys" {
+        go(.keys)
+      } else if route == "guide" {
+        go(.guide)
+      } else if route.hasPrefix("apps/") {
+        appID = String(route.dropFirst(5).prefix(256))
+        go(.apps)
+      }
+    }
+  }
+
+  private func heading(_ title: String, _ sub: String) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text(title).font(.system(size: 23, weight: .bold))
+      Text(sub).foregroundStyle(.secondary).lineSpacing(2).fixedSize(
+        horizontal: false, vertical: true)
+    }
+  }
+  private func row<Content: View>(
+    _ n: Int, _ title: String, _ detail: String, _ ok: Bool,
+    @ViewBuilder actions: () -> Content
+  ) -> some View {
+    HStack(alignment: .top, spacing: 12) {
+      if ok {
+        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.title2).frame(
+          width: 24)
+      } else {
+        Text("\(n)").font(.callout.bold()).foregroundStyle(blue).frame(width: 24, height: 24)
+          .background(blue.opacity(0.12), in: Circle())
+      }
+      VStack(alignment: .leading, spacing: 6) {
+        Text(title).font(.headline)
+        Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(
+          horizontal: false, vertical: true)
+        actions()
+      }
+      Spacer(minLength: 0)
+    }
+  }
+
+  private var checklist: some View {
+    let installed = d.installedVersion == Setup.version
+    let count = [installed && !stale, d.han2 && d.qwerty, keyboardReady, passed].filter { $0 }.count
+    return VStack(alignment: .leading, spacing: 17) {
+      heading(passed ? "한영 전환을 확인했어요" : "구름 시작하기", "설정을 바꾸고 돌아오면 자동으로 다시 확인합니다.")
+      HStack {
+        ProgressView(value: Double(count), total: 4)
+        Text("\(count) / 4").monospacedDigit().font(.callout.bold())
+      }
+      VStack(alignment: .leading, spacing: 13) {
+        row(
+          1, installed ? (stale ? "다시 로그인해 주세요" : "구름 미리보기 3 설치됨") : "입력기 설치",
+          stale
+            ? "기존 입력기가 실행 중입니다. 작업을 저장하고 로그아웃한 다음 로그인해 이 도우미를 다시 여세요."
+            : installed
+              ? "사용자 계정에 설치되어 있습니다."
+              : d.installedVersion.map { "\($0) 버전을 별도 폴더에 백업한 뒤 교체합니다." }
+                ?? "이 Mac의 현재 사용자만 사용할 수 있습니다.", installed && !stale
+        ) {
+          if !installed && bundled {
+            Button(d.installedVersion == nil ? "설치하기" : "백업 후 업데이트") { installDialog = true }
+              .buttonStyle(.borderedProminent)
+          } else if !installed {
+            Text("배포 ZIP을 풀고 구름 설정 도우미를 여세요.").foregroundStyle(.secondary)
+          }
+          if let backup {
+            Button("백업 보기") { NSWorkspace.shared.activateFileViewerSelecting([backup]) }
+          }
+        }
+        Divider()
+        row(
+          2, "구름 쿼티와 두벌식",
+          d.han2 && d.qwerty
+            ? "두 자판이 모두 등록되어 있습니다. ABC도 그대로 두세요."
+            : "키보드 → 텍스트 입력 → 편집 → ＋ → 한국어에서 구름 미리보기의 쿼티와 두벌식을 모두 추가하세요.", d.han2 && d.qwerty
+        ) {
+          if installed && !stale && !(d.han2 && d.qwerty) {
+            HStack {
+              Button("두 자판 추가 요청") { register() }.buttonStyle(.borderedProminent)
+              Button("키보드 설정 열기") { Setup.openKeyboard() }
+            }
+          }
+        }
+        Divider()
+        row(
+          3, "한영 전환 방법",
+          d.previousF19 == true && caps
+            ? "macOS의 F19 단축키를 먼저 해제해야 합니다."
+            : (caps ? "Caps Lock → F19로 ABC에서도 한글을 시작합니다." : "구름 자판에서 Shift + Space를 사용합니다."),
+          keyboardReady
+        ) {
+          if ready {
+            HStack {
+              Picker("전환 방법", selection: $caps) {
+                Text("Caps Lock").tag(true)
+                Text("Shift + Space").tag(false)
+              }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: 245)
+              Button("설정하기") { go(.keys) }
+            }
+          }
+        }
+        Divider()
+        row(4, "첫 글자 확인", passed ? "‘한’과 두벌식 상태를 확인했습니다." : "직접 입력해서 첫 글자까지 확인하세요.", passed) {
+          if ready { Button("입력 테스트 열기") { go(.test) }.buttonStyle(.borderedProminent) }
+        }
+      }.panel()
+      Label("이 도우미에는 손쉬운 사용이나 화면 기록 권한이 필요하지 않습니다.", systemImage: "lock.shield")
+        .font(.callout).foregroundStyle(.secondary)
+    }
+  }
+
+  private func option(
+    _ key: String, _ title: String, _ description: String, _ enabled: Bool,
+    locked: Bool = false
+  ) -> some View {
+    HStack(spacing: 13) {
+      Button {
+        demo = key
+      } label: {
+        HStack(alignment: .center, spacing: 10) {
+          Image(systemName: demo == key ? "play.circle.fill" : "play.circle")
+            .font(.title3).foregroundStyle(blue)
+          VStack(alignment: .leading, spacing: 3) {
+            Text(title).fontWeight(.semibold)
+            Text(description).foregroundStyle(.secondary).font(.callout)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+          Spacer(minLength: 0)
+        }.contentShape(Rectangle())
+      }.buttonStyle(.plain).help("동작 미리 보기")
+      Toggle(
+        title,
+        isOn: Binding(
+          get: { enabled },
+          set: { value in
+            demo = key
+            if key == "caps" { enableCaps(value) } else { prefs.set(key, value) }
+          })
+      ).labelsHidden().toggleStyle(.switch).disabled(!ready || locked)
+    }
+  }
+
+  private var demoEnabled: Bool {
+    switch demo {
+    case "space": prefs.space
+    case "protection": prefs.protection && prefs.space
+    case "f18": prefs.f18
+    case "escape": prefs.escape
+    default: d.previewEnabled
+    }
+  }
+  @ViewBuilder private var mapping: some View {
+    let known = d.capsToF19 == true && !d.deviceSpecificCaps
+    let conflict = d.previousF19 == true
+    if conflict || !known || d.previousF19 == nil {
+      VStack(alignment: .leading, spacing: 8) {
+        if conflict {
+          Label("macOS에서 F19를 사용 중입니다", systemImage: "exclamationmark.circle.fill")
+            .foregroundStyle(.orange).fontWeight(.semibold)
+          Text(
+            d.otherF19
+              ? "키보드 단축키에서 F19를 사용하는 기능을 해제하거나 다른 키로 바꾸세요."
+              : "키보드 단축키 → 입력 소스에서 ‘이전 입력 소스 선택’을 끄거나 다른 키로 바꾸세요. Caps Lock → F19 연결은 유지하세요.")
+          Button("키보드 설정 열기") { Setup.openKeyboard() }
+        } else if d.previousF19 == nil {
+          Text("키보드 단축키 → 입력 소스에서 F19를 쓰는 항목이 없는지 확인하세요.")
+          Button("키보드 설정 열기") { Setup.openKeyboard() }
+        }
+        if !known {
+          Text(
+            "Karabiner-Elements의 Simple Modifications에서 caps_lock을 f19로 연결하세요. 키보드별 설정은 직접 확인해 주세요."
+          )
+          if let url = NSWorkspace.shared.urlForApplication(
+            withBundleIdentifier: "org.pqrs.Karabiner-Elements.Settings")
+          {
+            Button("Karabiner 열기") { NSWorkspace.shared.open(url) }
+          }
+        }
+      }.font(.callout).fixedSize(horizontal: false, vertical: true).panel()
+    } else {
+      Label("Caps Lock → F19 연결 확인 · macOS 단축키 충돌 없음", systemImage: "checkmark.circle.fill")
+        .font(.callout).foregroundStyle(.secondary)
+    }
+  }
+  private var keys: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      heading("한영 전환", "재생 아이콘을 눌러 동작을 살펴보세요. 스위치를 바꾸면 바로 저장됩니다.")
+      PreviewScene(mode: demo, enabled: demoEnabled)
+      VStack(spacing: 11) {
+        option(
+          "caps", "Caps Lock으로 전환", "F19로 연결하면 ABC에서 곧바로 구름 두벌식으로 들어갑니다.",
+          d.previewEnabled, locked: d.previousF19 == true && !d.previewEnabled)
+        if demo == "caps" { mapping }
+        Divider()
+        option(
+          "space", "Shift + Space",
+          prefs.customSpace ? "기존 사용자 단축키를 유지합니다." : "구름 쿼티와 두벌식 사이를 오갑니다.", prefs.space,
+          locked: prefs.customSpace)
+        Divider()
+        option(
+          "protection", "대문자 뒤 공백 유지", "Shift를 누른 채 글자를 쓴 뒤 Space를 누르면 공백이 들어갑니다.",
+          prefs.protection, locked: !prefs.space || prefs.customSpace)
+        Divider()
+        option("escape", "Esc로 영문 전환", "한글 입력 중 Esc 또는 Control + [를 누르면 쿼티로 돌아갑니다.", prefs.escape)
+        Divider()
+        option(
+          "f18", "전용 F18",
+          prefs.customRight ? "기존 오른쪽 키 설정을 유지합니다." : "F18로 전환합니다. 오른쪽 ⌘ 도우미는 별도로 실행해야 합니다.",
+          prefs.f18, locked: prefs.customRight)
+      }.panel()
+      HStack {
+        Text("로그인 후 구름 자판을 한 번 선택하면 ABC에서도 전환할 수 있습니다.").font(.callout).foregroundStyle(.secondary)
+        Spacer()
+        Button("입력해 보기") { go(.test) }.buttonStyle(.borderedProminent).disabled(!ready)
+      }
+    }
+  }
+
+  private func appName(_ id: String) -> String {
+    guard !id.isEmpty else { return "기본 동작" }
+    if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+      return FileManager.default.displayName(atPath: url.path)
+    }
+    return id
+  }
+  private func chooseApp() {
+    let panel = NSOpenPanel()
+    panel.title = "규칙을 적용할 앱 선택"
+    panel.directoryURL = URL(fileURLWithPath: "/Applications")
+    panel.allowedContentTypes = [.application]
+    panel.canChooseDirectories = false
+    panel.allowsMultipleSelection = false
+    if panel.runModal() == .OK, let url = panel.url, let bundle = Bundle(url: url)?.bundleIdentifier
+    {
+      appID = bundle
+    }
+  }
+  private var appChoices: [String] {
+    let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+      .compactMap { $0.bundleIdentifier }
+    return Set(running + Array(prefs.rules.keys) + [appID]).filter { !$0.isEmpty }
+      .sorted { appName($0).localizedStandardCompare(appName($1)) == .orderedAscending }
+  }
+  private var apps: some View {
+    let rule = prefs.rules[appID] ?? "standard"
+    return VStack(alignment: .leading, spacing: 14) {
+      heading("창과 앱", "기본값은 새 창 영문과 기존 창 복원입니다. 앱별로 다르게 설정할 수 있어요.")
+      PreviewScene(mode: rule == "standard" ? "windows" : rule, enabled: prefs.windows)
+      Toggle(
+        "창별 한영 상태 기억 및 자동 전환",
+        isOn: Binding(
+          get: { prefs.windows },
+          set: { prefs.set("windows", $0) })
+      ).toggleStyle(.switch).font(.headline)
+        .frame(maxWidth: .infinity, alignment: .leading).disabled(!ready).panel()
+      VStack(alignment: .leading, spacing: 12) {
+        HStack {
+          Text("앱별 규칙").font(.headline)
+          Spacer()
+          Button("다른 앱 선택…", action: chooseApp)
+        }
+        Picker("대상 앱", selection: $appID) {
+          Text("앱을 선택하세요").tag("")
+          ForEach(appChoices, id: \.self) { id in
+            Text(appName(id) + (prefs.rules[id] == nil ? "" : "   •")).tag(id)
+          }
+        }
+        Picker("창을 열 때", selection: Binding(get: { rule }, set: { prefs.setRule($0, for: appID) }))
+        {
+          ForEach(ruleNames, id: \.0) { pair in Text(pair.1).tag(pair.0) }
+        }.disabled(appID.isEmpty || !ready || !prefs.windows)
+        if prefs.rules[appID] != nil {
+          Button("이 앱을 기본값으로 복원") { prefs.setRule("standard", for: appID) }.disabled(!ready)
+        }
+        if !prefs.windows { Text("자동 전환을 꺼도 앱별 규칙은 남습니다.").foregroundStyle(.secondary) }
+        Text("규칙은 해당 앱의 다음 창 선택부터 적용됩니다. 같은 창의 탭과 입력 칸은 한영 상태를 공유합니다.")
+          .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary).font(.callout)
+      }.panel()
+      if d.perDocument == true {
+        HStack {
+          Text("macOS의 ‘문서의 입력 소스로 자동으로 전환’이 켜져 있습니다. 창 전환이 겹치면 이 옵션을 꺼 보세요.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          Button("키보드 설정") { Setup.openKeyboard() }
+        }
+      }
+    }
+  }
+  private var exercise: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      heading("첫 글자 확인", "기능을 직접 사용해 보고, 전환된 자판과 입력 결과를 함께 확인하세요.")
+      Picker("전환 키", selection: $caps) {
+        Text("Caps Lock").tag(true)
+        Text("Shift + Space").tag(false)
+      }.pickerStyle(.segmented).labelsHidden()
+        .onChange(of: caps) { _, _ in
+          armed = false
+          passed = false
+          typed = ""
+          verifying = false
+        }
+      PreviewScene(mode: caps ? "caps" : "space", enabled: true)
+      VStack(alignment: .leading, spacing: 12) {
+        Text(
+          armed
+            ? (caps ? "이제 Caps Lock을 한 번 누르세요." : "이제 Shift + Space를 누르세요.")
+            : (caps
+              ? "‘ABC로 바꾸고 시작’을 누른 뒤 Caps Lock을 한 번 누르세요."
+              : "‘쿼티로 바꾸고 시작’을 누른 뒤 Shift + Space를 누르세요.")
+        ).font(.headline)
+        Text("이어서 G, K, S 키를 차례로 누르고 Space로 ‘한’을 확정하세요. Shift는 누르지 마세요.")
+          .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        TextField("여기에 입력", text: $typed).textFieldStyle(.roundedBorder).font(.title2)
+          .focused($editing).disabled(!ready)
+          .onChange(of: typed) { _, value in
+            guard armed && value.last == " " else { return }
+            refresh()
+            passed = Setup.exercise(value, selected: d.selected, armed: armed)
+            armed = false
+            if !passed { error = "‘한’과 구름 두벌식이 함께 확인되지 않았습니다. 전환 설정을 확인한 뒤 다시 시도하세요." }
+          }
+        if passed {
+          Label("확인 완료 · 구름 두벌식으로 ‘한’이 입력됐습니다.", systemImage: "checkmark.circle.fill")
+            .foregroundStyle(.green).fontWeight(.semibold)
+        }
+        HStack {
+          Button(armed ? "처음부터 다시" : (caps ? "ABC로 바꾸고 시작" : "쿼티로 바꾸고 시작"), action: resetTest)
+            .buttonStyle(.borderedProminent)
+            .disabled(
+              !ready || verifying
+                || (caps ? !d.abc || !d.previewEnabled || d.previousF19 == true : !prefs.space))
+          Button("전환 설정") { go(.keys) }
+          if armed { Text("지금 입력하세요").foregroundStyle(.secondary) }
+        }
+        if caps && !d.abc { Text("ABC가 등록되어 있어야 합니다.").foregroundStyle(.secondary) }
+        if caps && !d.previewEnabled {
+          Text("먼저 ‘한영 전환’에서 Caps Lock을 켜세요.").foregroundStyle(.secondary)
+        }
+      }.panel()
+      Text("입력 내용은 이 칸에서만 확인하며 저장하거나 전송하지 않습니다.")
+        .font(.callout).foregroundStyle(.secondary)
+    }
+  }
+}

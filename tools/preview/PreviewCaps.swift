@@ -8,13 +8,14 @@ private func capsProbe(_ message: @autoclosure () -> String) {
   #endif
 }
 
-/// Karabiner maps Caps Lock to F19. Claim just this key on ABC; the IMK
-/// client processes the same key locally once a Gureum layout is active.
+/// Karabiner maps Caps Lock to F19. Some clients handle function keys
+/// before IMK. Use one hot key across ABC and both preview layouts.
 final class PreviewCaps: NSObject {
   static let shared = PreviewCaps()
   static let preference = "PreviewCapsF19"
   static let abc = "com.apple.keylayout.ABC"
   private static let signature: OSType = 0x4752_4639  // GRF9
+  private var held = false
   private var handler: EventHandlerRef?
   private var hotKey: EventHotKeyRef?
   private(set) var warning: String?
@@ -51,7 +52,10 @@ final class PreviewCaps: NSObject {
   @objc private func preferenceChanged(_ notice: Notification) {
     // A notification cannot set a preference or switch the input source.
     _ = Configuration.shared.synchronize()
-    if !enabled { WindowModes.shared.cancelABCEntry() }
+    if !enabled {
+      warning = nil
+      WindowModes.shared.cancelShortcutEntry()
+    }
     refresh()
   }
 
@@ -62,9 +66,9 @@ final class PreviewCaps: NSObject {
   private func register() -> Bool {
     if hotKey != nil { return true }
     if handler == nil {
-      var spec = EventTypeSpec(
-        eventClass: OSType(kEventClassKeyboard),
-        eventKind: UInt32(kEventHotKeyPressed))
+      let specs = [kEventHotKeyPressed, kEventHotKeyReleased].map {
+        EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
+      }
       let status = InstallEventHandler(
         GetApplicationEventTarget(),
         { _, event, _ in
@@ -76,9 +80,15 @@ final class PreviewCaps: NSObject {
               == noErr,
             key.signature == PreviewCaps.signature, key.id == 1
           else { return OSStatus(eventNotHandledErr) }
-          PreviewCaps.shared.pressed()
+          let caps = PreviewCaps.shared
+          if GetEventKind(event) == UInt32(kEventHotKeyReleased) {
+            caps.held = false
+          } else if !caps.held {
+            caps.held = true
+            caps.pressed()
+          }
           return noErr
-        }, 1, &spec, nil, &handler)
+        }, specs.count, specs, nil, &handler)
       guard status == noErr else {
         warning = "F19 처리기를 시작할 수 없습니다"
         return false
@@ -98,35 +108,17 @@ final class PreviewCaps: NSObject {
   }
 
   private func unregister() {
-    if let hotKey, UnregisterEventHotKey(hotKey) == noErr { self.hotKey = nil }
-  }
-
-  func toggle() {
-    if enabled {
-      Configuration.shared.set(false, forKey: Self.preference)
-      warning = nil
-      unregister()
-      WindowModes.shared.cancelABCEntry()
-      return
+    if let hotKey, UnregisterEventHotKey(hotKey) == noErr {
+      self.hotKey = nil
+      held = false
     }
-    guard source(.han2) != nil, source(.qwerty) != nil else {
-      warning = "구름 미리보기 두벌식과 쿼티를 모두 추가하세요"
-      NSSound.beep()
-      return
-    }
-    // Test exclusivity while the user is still in the input menu. Never
-    // modify the system binding or another application's preferences.
-    guard register() else {
-      NSSound.beep()
-      return
-    }
-    Configuration.shared.set(true, forKey: Self.preference)
-    refresh()
   }
 
   private func refresh() {
-    capsProbe("refresh enabled \(enabled) abc \(selected == Self.abc) layouts \(source(.han2) != nil),\(source(.qwerty) != nil)")
-    guard enabled, selected == Self.abc else {
+    capsProbe(
+      "refresh enabled \(enabled) abc \(selected == Self.abc) layouts \(source(.han2) != nil),\(source(.qwerty) != nil)"
+    )
+    guard enabled, let id = selected, handles(id) else {
       unregister()
       return
     }
@@ -138,22 +130,29 @@ final class PreviewCaps: NSObject {
     _ = register()
   }
 
+  private func handles(_ id: String) -> Bool {
+    id == Self.abc || id == GureumInputSource.han2.rawValue
+      || id == GureumInputSource.qwerty.rawValue
+  }
+
   private func pressed() {
     capsProbe("pressed ABC \(selected == Self.abc) secure \(IsSecureEventInputEnabled())")
-    guard hotKey != nil, enabled, !IsSecureEventInputEnabled(), selected == Self.abc,
-      let target = source(.han2), source(.qwerty) != nil,
+    guard hotKey != nil, enabled, !IsSecureEventInputEnabled(), let id = selected, handles(id),
+      let korean = source(.han2), let english = source(.qwerty),
       let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
       let window = FrontWindow.current(for: bundle),
-      !IsSecureEventInputEnabled(), selected == Self.abc
+      !IsSecureEventInputEnabled(), selected == id
     else { return }
     // IMK activation can be synchronous. Preserve this explicit choice
     // even when the window was last used in English.
-    WindowModes.shared.beginABCEntry(window)
+    let toEnglish = id == korean.identifier
+    let target = toEnglish ? english : korean
+    WindowModes.shared.beginShortcutEntry(window, mode: toEnglish ? .english : .korean)
     let status = TISSelectInputSource(target)
     capsProbe("select \(status) matched \(selected == target.identifier)")
     if status != noErr {
-      WindowModes.shared.cancelABCEntry()
-      warning = "두벌식 선택 실패 · 입력 소스를 확인하세요"
+      WindowModes.shared.cancelShortcutEntry()
+      warning = "자판 선택 실패 · 입력 소스를 확인하세요"
       NSSound.beep()
     }
     refresh()

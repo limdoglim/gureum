@@ -305,10 +305,13 @@ extension InputController {  // IMKCustomCommands
     guard let original = (NSApplication.shared.delegate as? GureumApplicationDelegate)?.menu,
       let copy = original.copy() as? NSMenu
     else { return nil }
-    let app = NSWorkspace.shared.frontmostApplication
-    windowMenu.install(
-      on: copy, pid: app?.processIdentifier, bundle: app?.bundleIdentifier, name: app?.localizedName
-    )
+    #if !GUREUM_PREVIEW
+      let app = NSWorkspace.shared.frontmostApplication
+      windowMenu.install(
+        on: copy, pid: app?.processIdentifier, bundle: app?.bundleIdentifier,
+        name: app?.localizedName
+      )
+    #endif
     return copy
   }
 

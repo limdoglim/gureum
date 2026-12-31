@@ -145,7 +145,7 @@ public class InputMethodServer {
     // candidates.setSelectionKeysKeylayout(TISInputSource.currentKeyboardLayout())
 
     #if GUREUM_PREVIEW
-      // Preview does not offer Caps Lock switching or need raw keyboard access.
+      // F19 is already remapped. No raw Caps Lock or device access is needed.
       io = nil
     #else
       io = IOKitty()

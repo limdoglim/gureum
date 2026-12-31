@@ -14,61 +14,77 @@ private final class PreviewDelegate: NSObject, NSApplicationDelegate, GureumAppl
       ConfigurationName.updateNotification: false,
     ])
     _ = InputMethodServer.shared
+    previewWindows = WindowModeSettings.enabled
+    previewRules = config.dictionary(forKey: "WindowModeRules") as? [String: String] ?? [:]
+    DistributedNotificationCenter.default().addObserver(
+      self, selector: #selector(settingsChanged(_:)),
+      name: Notification.Name("org.youknowone.Gureum.preview.SettingsChanged"),
+      object: nil, suspensionBehavior: .deliverImmediately)
     PreviewCaps.shared.start()
   }
 
-  var menu: NSMenu! {
+  private var previewWindows = true
+  private var previewRules: [String: String] = [:]
+
+  @objc private func settingsChanged(_ note: Notification) {
     let config = Configuration.shared
+    _ = config.synchronize()
+    let rules = config.dictionary(forKey: "WindowModeRules") as? [String: String] ?? [:]
+    if previewWindows != WindowModeSettings.enabled {
+      WindowModes.shared.reset()
+    } else {
+      for key in Set(rules.keys).union(previewRules.keys) where rules[key] != previewRules[key] {
+        WindowModes.shared.reset(app: key)
+      }
+    }
+    previewWindows = WindowModeSettings.enabled
+    previewRules = rules
+  }
+
+  var menu: NSMenu! {
     let result = NSMenu()
     result.autoenablesItems = false
-    func note(_ text: String) {
-      result.addItem(withTitle: text, action: nil, keyEquivalent: "").isEnabled = false
-    }
-    @discardableResult
-    func add(_ title: String, _ action: Selector, _ checked: Bool, enabled: Bool = true) -> NSMenuItem {
-      let item = result.addItem(withTitle: title, action: action, keyEquivalent: "")
-      item.isEnabled = enabled
-      item.state = checked ? .on : .off
-      return item
-    }
-    note("구름 미리보기  1.13.3-preview.3")
+    result.addItem(
+      withTitle: "환경설정…", action: #selector(InputController.previewSettings(_:)), keyEquivalent: "")
+    result.addItem(
+      withTitle: "현재 앱의 한영 설정…", action: #selector(InputController.previewApp(_:)),
+      keyEquivalent: "")
     result.addItem(.separator())
-    let useSpace = config.inputModeExchangeKey != nil
-    add("Shift + Space로 한영 전환", #selector(InputController.previewSpace(_:)), useSpace)
-    add("Shift를 누른 채 입력한 뒤에는 공백 유지", #selector(InputController.previewProtect(_:)),
-        config.protectShiftSpace, enabled: useSpace)
-    let caps = PreviewCaps.shared
-    add("Caps Lock → F19로 한영 전환 (ABC → 두벌식)", #selector(InputController.previewF19(_:)), caps.enabled)
-    if let warning = caps.warning { note(warning) }
-    add("전용 F18 (오른쪽 ⌘ 도우미)", #selector(InputController.previewF18(_:)),
-        config.rightToggleKey == Configuration.dedicatedF18)
-    add("Esc로 로마자 전환", #selector(InputController.previewEscape(_:)), config.romanModeByEscapeKey)
+    result.addItem(
+      withTitle: "설정 도우미…", action: #selector(InputController.previewGuide(_:)), keyEquivalent: "")
+    if let warning = PreviewCaps.shared.warning {
+      result.addItem(withTitle: warning, action: nil, keyEquivalent: "").isEnabled = false
+    }
     return result
   }
 }
 
 extension InputController {
-  @objc func previewSpace(_ sender: Any) {
-    let config = Configuration.shared
-    config.inputModeExchangeKey = config.inputModeExchangeKey == nil ? (.space, .shift) : nil
+  @objc func previewSettings(_ sender: Any) { showPreferences("keys") }
+  @objc func previewGuide(_ sender: Any) { showPreferences("guide") }
+  @objc func previewApp(_ sender: Any) {
+    showPreferences("apps", target: NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")
   }
 
-  @objc func previewProtect(_ sender: Any) {
-    Configuration.shared.protectShiftSpace.toggle()
-  }
-
-  @objc func previewF19(_ sender: Any) {
-    PreviewCaps.shared.toggle()
-  }
-
-  @objc func previewF18(_ sender: Any) {
-    let config = Configuration.shared
-    config.rightToggleKey = config.rightToggleKey == Configuration.dedicatedF18
-      ? 0 : Configuration.dedicatedF18
-  }
-
-  @objc func previewEscape(_ sender: Any) {
-    Configuration.shared.romanModeByEscapeKey.toggle()
+  private func showPreferences(_ page: String, target: String = "") {
+    let url = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/GureumSettings.app")
+    let config = NSWorkspace.OpenConfiguration()
+    config.arguments = [page, target]
+    let running = !NSRunningApplication.runningApplications(
+      withBundleIdentifier: "org.youknowone.Gureum.preview.settings"
+    ).isEmpty
+    NSWorkspace.shared.openApplication(at: url, configuration: config) { app, _ in
+      guard app != nil else {
+        DispatchQueue.main.async { NSSound.beep() }
+        return
+      }
+      if running {
+        DistributedNotificationCenter.default().postNotificationName(
+          Notification.Name("org.youknowone.Gureum.preview.Navigate"),
+          object: page == "apps" ? "apps/" + target : page,
+          userInfo: nil, deliverImmediately: true)
+      }
+    }
   }
 }
 
@@ -80,7 +96,8 @@ if CommandLine.arguments.dropFirst().elementsEqual(["--self-test"]) {
   Configuration.shared = Configuration(suiteName: testSuite)!
   let composer = HangulComposer(type: .han2)
   let typed = "gks".utf8.allSatisfy { composer.inputContext.process(UInt32($0)) }
-  let valid = Bundle.main.bundleIdentifier == id
+  let valid =
+    Bundle.main.bundleIdentifier == id
     && Configuration.sharedSuiteName == "org.youknowone.Gureum.preview"
     && Configuration.shared.lastHangulInputMode == id + ".han2"
     && Configuration.shared.lastRomanInputMode == id + ".qwerty"
