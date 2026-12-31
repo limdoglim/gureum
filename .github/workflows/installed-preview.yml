@@ -9,12 +9,12 @@ jobs:
   installed:
     if: github.repository == 'limdoglim/gureum'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    timeout-minutes: 16
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15, macos-15-intel]
-        preview: ["1", "2"]
+        preview: ["2", "3"]
     steps:
       - uses: actions/checkout@v7
         with:

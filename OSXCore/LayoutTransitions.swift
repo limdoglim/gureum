@@ -79,6 +79,14 @@ struct LayoutTransitions {
     if !modifiers.contains(.shift) { usedShift = false }
     if repeated && heldSwitch == key { return .consume }
     if !repeated { heldSwitch = nil }
+    #if GUREUM_PREVIEW
+      if key == .f19 && modifiers.subtracting(.function).isEmpty
+        && configuration.bool(forKey: PreviewCaps.preference)
+      {
+        heldSwitch = key
+        return repeated ? .consume : .toggle
+      }
+    #endif
     if key == .f18 && configuration.rightToggleKey == Configuration.dedicatedF18
       && modifiers.subtracting(.function).isEmpty
     {

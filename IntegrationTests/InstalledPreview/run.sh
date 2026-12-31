@@ -6,8 +6,10 @@ set -euo pipefail
 case "${1:-}" in
   1) digest=f4d722a699e7d6c820b0b2cb3dfce859c09d2933a2ca9416c539319e880773dd ;;
   2) digest=467bcdd89c0bdb55556a08bbe3e88f46aff0a218f3dd140d100bf56cc93e85e9 ;;
+  3) digest=build ;;
   *) exit 2 ;;
 esac
+export VERSION="$1"
 sw_vers
 arch
 version="1.13.3-preview.$1"
@@ -16,15 +18,19 @@ app="$HOME/Library/Input Methods/GureumPreview.app"
 work=$(mktemp -d /tmp/gureum-installed.XXXXXXXX)
 src=IntegrationTests/InstalledPreview
 package="$work/GureumPreview-$version"
-case "$(uname -m)" in
-  arm64)
-    echo "Test target: unmodified public arm64 archive"
-    url="https://github.com/limdoglim/gureum/releases/download/v$version/GureumPreview-$version-arm64.zip"
-    curl -fsSL --retry 2 --proto '=https' --proto-redir '=https' "$url" -o "$work/preview.zip"
-    echo "$digest  $work/preview.zip" | shasum -a 256 -c -
-    ditto -x -k "$work/preview.zip" "$work"
-    ;;
-  x86_64)
+if [[ $(uname -m) == arm64 && "$digest" != build ]]; then
+  echo "Test target: unmodified public arm64 archive"
+  url="https://github.com/limdoglim/gureum/releases/download/v$version/GureumPreview-$version-arm64.zip"
+  curl -fsSL --retry 2 --proto '=https' --proto-redir '=https' "$url" -o "$work/preview.zip"
+  echo "$digest  $work/preview.zip" | shasum -a 256 -c -
+  ditto -x -k "$work/preview.zip" "$work"
+else
+  [[ $(uname -m) == x86_64 || $(uname -m) == arm64 ]]
+  if [[ $1 == 3 ]]; then
+    echo "Test target: checked out F19 candidate $GITHUB_SHA"
+    test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+    root="$PWD/tools"
+  else
     echo "Test target: Intel build from the immutable release commit"
     sha=c23cdefda280a99ba1f88389eff7fb7db2656d03
     if [[ $1 == 2 ]]; then sha=62fc19af24ca10b04da536cbfe670f289ac86ef1; fi
@@ -32,18 +38,17 @@ case "$(uname -m)" in
     git -C "$work/revision" fetch --no-tags --depth=1 https://github.com/limdoglim/gureum.git "$sha"
     git -C "$work/revision" checkout --detach FETCH_HEAD
     test "$(git -C "$work/revision" rev-parse HEAD)" = "$sha"
-    export MACOSX_DEPLOYMENT_TARGET=14.0
-    export FRAMEWORKS="$work/deps/Frameworks"
     root="$work/revision/tools"
-    bash "$root/compare/deps.sh" "$work/deps"
-    bash "$root/distribution/hangul.sh" "$work/deps"
-    bash "$root/preview/build.sh" "$work/deps" "$package"
-    mkdir -p "$package/build"
-    xcrun swiftc -swift-version 5 -O "$root"/live-check/{main,TextEdit}.swift -o "$package/build/GureumLiveCheck"
-    codesign --force --sign - --timestamp=none "$package/build/GureumLiveCheck"
-    ;;
-  *) exit 2 ;;
-esac
+  fi
+  export MACOSX_DEPLOYMENT_TARGET=14.0
+  export FRAMEWORKS="$work/deps/Frameworks"
+  bash "$root/compare/deps.sh" "$work/deps"
+  bash "$root/distribution/hangul.sh" "$work/deps"
+  bash "$root/preview/build.sh" "$work/deps" "$package"
+  mkdir -p "$package/build"
+  xcrun swiftc -swift-version 5 -O "$root"/live-check/{main,TextEdit}.swift -o "$package/build/GureumLiveCheck"
+  codesign --force --sign - --timestamp=none "$package/build/GureumLiveCheck"
+fi
 codesign --verify --deep --strict "$package/GureumPreview.app"
 test "$(plutil -extract GureumPreviewVersion raw -o - "$package/GureumPreview.app/Contents/Info.plist")" = "$version"
 xcrun swiftc -swift-version 5 -parse-as-library Preferences/TISInputSource+.swift "$src/Source.swift" -o "$work/source"

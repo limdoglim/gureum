@@ -9,6 +9,7 @@ struct Source {
   static let id = "org.youknowone.inputmethod.Gureum.preview"
   static let suite = "org.youknowone.Gureum.preview"
   static let sources = [id, id + ".qwerty", id + ".han2"]
+  static let abc = "com.apple.keylayout.ABC"
 
   static func find(_ name: String) -> TISInputSource? {
     TISInputSource.sources(
@@ -110,13 +111,20 @@ struct Source {
   }
 
   @MainActor static func main() throws {
-    guard ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted",
-      ProcessInfo.processInfo.environment["GITHUB_REPOSITORY"] == "limdoglim/gureum",
+    let env = ProcessInfo.processInfo.environment
+    guard env["RUNNER_ENVIRONMENT"] == "github-hosted", env["GITHUB_ACTIONS"] == "true",
+      env["GITHUB_REPOSITORY"] == "limdoglim/gureum",
+      let version = env["VERSION"], ["1", "2", "3"].contains(version),
       CommandLine.arguments.count == 3 else { exit(2) }
     let app = NSApplication.shared
     _ = app.setActivationPolicy(.prohibited)
     app.finishLaunching()
-    let previous = URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent("original")
+    let folder = URL(fileURLWithPath: CommandLine.arguments[2]).resolvingSymlinksInPath()
+    guard folder.lastPathComponent.hasPrefix("gureum-installed."),
+      folder.deletingLastPathComponent().path == URL(fileURLWithPath: "/tmp").resolvingSymlinksInPath().path
+    else { exit(2) }
+    let previous = folder.appendingPathComponent("original")
+    let temporaryABC = folder.appendingPathComponent("enabled-abc")
     switch CommandLine.arguments[1] {
     case "save":
       guard sources.allSatisfy({ find($0) == nil }),
@@ -126,8 +134,19 @@ struct Source {
       try original.write(to: previous, atomically: true, encoding: .utf8)
       let prefs = UserDefaults(suiteName: suite)!
       prefs.set(["org.gureum.integration.SessionChat": "newKorean"], forKey: "WindowModeRules")
-      _ = prefs.synchronize()
+      if version == "3" { prefs.set(true, forKey: "PreviewCapsF19") }
+      guard prefs.synchronize() else { exit(2) }
     case "install":
+      if version != "1" {
+        // A US runner can start with U.S. rather than ABC. Never substitute it.
+        guard let source = find(abc) else { print("ABC unavailable"); exit(3) }
+        if !source.enabled {
+          try Data().write(to: temporaryABC, options: .withoutOverwriting)
+          print("enable ABC", TISEnableInputSource(source))
+          wait(0.6)
+        }
+        guard find(abc)?.enabled == true else { print("ABC not enabled"); exit(3) }
+      }
       let path = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Input Methods/GureumPreview.app", isDirectory: true)
       print("register", TISRegisterInputSource(path as CFURL))
@@ -190,6 +209,10 @@ struct Source {
       wait(0.2)
       for name in sources.reversed() {
         if let src = find(name), src.enabled { print("disable", name, TISDisableInputSource(src)) }
+      }
+      if FileManager.default.fileExists(atPath: temporaryABC.path),
+        let source = find(abc), source.enabled {
+        print("disable test ABC", TISDisableInputSource(source))
       }
       UserDefaults.standard.removePersistentDomain(forName: suite)
     default: exit(2)

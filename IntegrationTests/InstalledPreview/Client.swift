@@ -9,7 +9,7 @@ struct Client {
   static let id = "org.youknowone.inputmethod.Gureum.preview"
   static let root = Bundle.main.bundleURL.deletingLastPathComponent()
   static let name = Bundle.main.bundleURL.deletingPathExtension().lastPathComponent
-  static let deadline = Date().addingTimeInterval(110)
+  static let deadline = Date().addingTimeInterval(210)
   static var last = ""
   static var windows: [NSWindow] = []
 
@@ -17,11 +17,17 @@ struct Client {
     root.appendingPathComponent(name + "." + suffix)
   }
 
-  static func mode() -> String {
-    let selected = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue().identifier
+  static let abc = "com.apple.keylayout.ABC"
+
+  static func mode(_ selected: String?) -> String {
     if selected == id + ".qwerty" { return "en" }
     if selected == id + ".han2" { return "ko" }
+    if selected == abc { return "abc" }
     return "outside"
+  }
+
+  static func mode() -> String {
+    mode(TISCopyCurrentKeyboardInputSource()?.takeRetainedValue().identifier)
   }
 
   static func isReady(_ w: NSWindow) -> Bool {
@@ -45,24 +51,50 @@ struct Client {
     waitForKeys()
   }
 
-  static func type(_ w: NSWindow, _ sequence: String, _ initial: String) {
+  static func type(_ w: NSWindow, _ sequence: String, _ initial: String, shortcut: String? = nil) {
     let v = w.contentView as! NSTextView
+    // Include any stray characters inserted by a shortcut in the measured text.
     let start = v.string.utf16.count
-    let before = mode()
-    request(w, "first") {
+    func afterFirst(_ before: String) {
       let first = mode()
+      let head = (v.string as NSString).substring(from: start)
+      let lead: String
+      if head == "g", !v.hasMarkedText() {
+        lead = "en"
+      } else if (head == "ㅎ" || head == "ᄒ"), v.hasMarkedText() {
+        lead = "ko"
+      } else {
+        lead = "other"
+      }
       request(w, "finish") {
         let marked = v.hasMarkedText()
         request(w, "commit") {
-          report(w, v, sequence, initial, start, before, first, marked)
+          report(w, v, sequence, initial, start, before, first, lead, marked)
         }
       }
+    }
+    func sendFirst() {
+      let before = mode()
+      request(w, "first") { afterFirst(before) }
+    }
+    if let shortcut {
+      if shortcut.hasSuffix("-first") {
+        request(w, shortcut) { afterFirst(initial) }
+      } else {
+        request(w, shortcut) {
+          print("toggle document delta", v.string.utf16.count - start)
+          fflush(stdout)
+          sendFirst()
+        }
+      }
+    } else {
+      sendFirst()
     }
   }
 
   static func report(
     _ w: NSWindow, _ v: NSTextView, _ sequence: String, _ initial: String,
-    _ start: Int, _ before: String, _ afterFirst: String, _ marked: Bool
+    _ start: Int, _ before: String, _ afterFirst: String, _ lead: String, _ marked: Bool
   ) {
     let tail = (v.string as NSString).substring(from: start)
     let result = tail == "한 " ? "ko" : tail == "gks " ? "en" : "other"
@@ -72,10 +104,10 @@ struct Client {
       $0.bundleURL?.standardizedFileURL.path == target && $0.processIdentifier != getpid()
     }
     let context = (v.inputContext?.value(forKey: "selectedKeyboardInputSource") as? String) ?? ""
-    let contextMode = context == id + ".qwerty" ? "en" : context == id + ".han2" ? "ko" : "other"
     let row = [
       sequence, String(getpid()), String(w.windowNumber), initial, before, afterFirst,
-      result, String(marked), String(v.hasMarkedText()), mode(), String(live), String(isReady(w)), contextMode,
+      result, String(marked), String(v.hasMarkedText()), mode(), String(live), String(isReady(w)),
+      mode(context), lead,
     ].joined(separator: " ")
     try! row.write(to: file("reply"), atomically: true, encoding: .utf8)
     poll()
@@ -94,23 +126,19 @@ struct Client {
     }
     let initial = mode()
     switch action {
-    case "start", "select-ko", "select-en":
+    case "start", "select-ko", "select-en", "select-abc":
       let suffix = action == "select-ko" ? ".han2" : ".qwerty"
+      let target = action == "select-abc" ? abc : id + suffix
       let list = TISInputSource.sources(
-        withProperties: [kTISPropertyInputSourceID as String: id + suffix] as NSDictionary,
+        withProperties: [kTISPropertyInputSourceID as String: target] as NSDictionary,
         includeAllInstalled: false)
       guard let source = list?.first else { print("no enabled source"); exit(5) }
       let status = TISSelectInputSource(source)
       print("TIS selection", action, status)
       fflush(stdout)
-    case "toggle":
-      let view = w.contentView as! NSTextView
-      let initialLength = view.string.utf16.count
-      request(w, "toggle") {
-        print("toggle document delta", view.string.utf16.count - initialLength)
-        fflush(stdout)
-        type(w, sequence, initial)
-      }
+      guard status == noErr else { exit(6) }
+    case "toggle", "previous", "f19", "previous-first", "f19-first":
+      type(w, sequence, initial, shortcut: action)
       return
     case "visit":
       break

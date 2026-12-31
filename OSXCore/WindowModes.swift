@@ -47,6 +47,17 @@ final class WindowModes {
   private var retryAfter: TimeInterval = 0
   private var restoring = false
 
+  #if GUREUM_PREVIEW
+    private var abcEntry: (target: FrontWindow, deadline: TimeInterval)?
+
+    func beginABCEntry(_ window: FrontWindow) {
+      abcEntry = (window, ProcessInfo.processInfo.systemUptime + 1.0)
+      revision &+= 1
+    }
+
+    func cancelABCEntry() { abcEntry = nil }
+  #endif
+
   #if GUREUM_WINDOW_TEST
     var testWindow: FrontWindow?
   #endif
@@ -79,6 +90,9 @@ final class WindowModes {
   }
 
   func reset(app: String? = nil) {
+    #if GUREUM_PREVIEW
+      cancelABCEntry()
+    #endif
     if let app {
       history.discard { _, id in id == app }
     } else {
@@ -142,6 +156,14 @@ final class WindowModes {
     // A direct toggle while the window list was unavailable takes precedence.
     if let manualChoice { history.remember(manualChoice) }
     manualChoice = nil
+    #if GUREUM_PREVIEW
+      if let entry = abcEntry {
+        abcEntry = nil
+        if entry.target == key, now <= entry.deadline {
+          history.remember(.korean)
+        }
+      }
+    #endif
     owner = controller
     // Releasing Command after opening a window is not the first typed key.
     firstKey = activation || (modifierOnly && (pending || moved || rebind))

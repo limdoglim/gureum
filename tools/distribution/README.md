@@ -1,4 +1,4 @@
-# 구름 미리보기 1.13.3-preview.2
+# 구름 미리보기 1.13.3-preview.3
 
 [limdoglim/gureum](https://github.com/limdoglim/gureum/tree/feature/ime-stability)에서 제작한 비공식 시험판입니다. Apple Silicon용으로 macOS 14.0을 최소 빌드 대상으로 설정했습니다.  Developer ID 서명과 Apple 공증이 없어 macOS가 실행을 차단할 수 있습니다. 기존 구름을 유지하고 별도 입력 소스로 시험하세요.
 
@@ -38,7 +38,7 @@
 
 앱 내부 `Contents/Resources/Licenses`에 라이선스 6종, 압축 파일의 `sources`에 빌드에 사용한 외부 라이브러리의 소스와 라이선스, `tools`에 빌드 스크립트와 도우미 소스가 있습니다. 구름 아이콘은 Heeyeun Jeong의 원본을 유지했습니다. LGPL 라이브러리는 교체 가능한 동적 프레임워크로 빌드했습니다.
 
-재빌드하려면 [해당 버전의 포크](https://github.com/limdoglim/gureum/tree/v1.13.3-preview.2)에서 소스 전체를 받아 저장소 루트에서 아래 명령을 실행합니다. Apple Silicon Mac, Command Line Tools, Python 3가 필요합니다. 압축에 든 `sources`의 내용을 빈 작업 디렉터리에 복사했으면 `GUREUM_COMPARE_OFFLINE=1`을 사용할 수 있습니다. 온라인으로 빌드하면 지정된 Git 리비전에서 의존성을 읽어 옵니다.
+재빌드하려면 [해당 버전의 포크](https://github.com/limdoglim/gureum/tree/v1.13.3-preview.3)에서 소스 전체를 받아 저장소 루트에서 아래 명령을 실행합니다. Apple Silicon Mac, Command Line Tools, Python 3가 필요합니다. 압축에 든 `sources`의 내용을 빈 작업 디렉터리에 복사했으면 `GUREUM_COMPARE_OFFLINE=1`을 사용할 수 있습니다. 온라인으로 빌드하면 지정된 Git 리비전에서 의존성을 읽어 옵니다.
 
 ```sh
 work=$(mktemp -d /tmp/gureum-deps.XXXXXXXX)

@@ -41,7 +41,7 @@ xcrun swiftc -swift-version 5 -D GUREUM_PREVIEW -O -whole-module-optimization -m
   "$work"/modules/lib{SwiftIOKit,SwiftCoreServices,Fuse}.a \
   -F "$contents/Frameworks" -framework Hangul -framework InputMethodKit -framework IOKit \
   -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' \
-  "$stage"/sources/*.swift "$root/Preferences/TISInputSource+.swift" "$here/main.swift" -o "$exe"
+  "$stage"/sources/*.swift "$root/Preferences/TISInputSource+.swift" "$here/PreviewCaps.swift" "$here/main.swift" -o "$exe"
 plutil -lint "$contents/Info.plist" "$contents"/Resources/*.lproj/InfoPlist.strings
 codesign --force --sign - --timestamp=none "$fw"
 codesign --force --sign - --timestamp=none "$app"

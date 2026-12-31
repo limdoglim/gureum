@@ -14,6 +14,7 @@ private final class PreviewDelegate: NSObject, NSApplicationDelegate, GureumAppl
       ConfigurationName.updateNotification: false,
     ])
     _ = InputMethodServer.shared
+    PreviewCaps.shared.start()
   }
 
   var menu: NSMenu! {
@@ -30,12 +31,15 @@ private final class PreviewDelegate: NSObject, NSApplicationDelegate, GureumAppl
       item.state = checked ? .on : .off
       return item
     }
-    note("구름 미리보기  1.13.3-preview.2")
+    note("구름 미리보기  1.13.3-preview.3")
     result.addItem(.separator())
     let useSpace = config.inputModeExchangeKey != nil
     add("Shift + Space로 한영 전환", #selector(InputController.previewSpace(_:)), useSpace)
     add("Shift를 누른 채 입력한 뒤에는 공백 유지", #selector(InputController.previewProtect(_:)),
         config.protectShiftSpace, enabled: useSpace)
+    let caps = PreviewCaps.shared
+    add("Caps Lock → F19로 한영 전환 (ABC → 두벌식)", #selector(InputController.previewF19(_:)), caps.enabled)
+    if let warning = caps.warning { note(warning) }
     add("전용 F18 (오른쪽 ⌘ 도우미)", #selector(InputController.previewF18(_:)),
         config.rightToggleKey == Configuration.dedicatedF18)
     add("Esc로 로마자 전환", #selector(InputController.previewEscape(_:)), config.romanModeByEscapeKey)
@@ -51,6 +55,10 @@ extension InputController {
 
   @objc func previewProtect(_ sender: Any) {
     Configuration.shared.protectShiftSpace.toggle()
+  }
+
+  @objc func previewF19(_ sender: Any) {
+    PreviewCaps.shared.toggle()
   }
 
   @objc func previewF18(_ sender: Any) {

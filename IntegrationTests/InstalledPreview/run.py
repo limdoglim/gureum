@@ -5,10 +5,15 @@ import subprocess
 import sys
 import time
 
-if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
+if (os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
+        or os.environ.get("GITHUB_ACTIONS") != "true"
+        or os.environ.get("GITHUB_REPOSITORY") != "limdoglim/gureum"):
     raise SystemExit("hosted Mac required")
-root = Path(sys.argv[1])
+root = Path(sys.argv[1]).resolve()
 version = sys.argv[2]
+if (version not in ("1", "2", "3") or version != os.environ.get("VERSION")
+        or root.parent != Path("/tmp").resolve() or not root.name.startswith("gureum-installed.")):
+    raise SystemExit("wrong preview or temporary test root")
 editor, chat = "SessionEditor", "SessionChat"
 # Selection controls are independent from the shortcut. No visit selects a source.
 steps = [
@@ -24,9 +29,35 @@ steps = [
     (chat, 0, "visit", "en", "return-chat"),
     (chat, 1, "visit", "ko", "chat-second-window"),
 ]
+window_count = len(steps)
+# The first two controls in each trial establish the actual source history.
+# Never count a trial started from U.S. or from an unverified previous layout.
+switch = "f19" if version == "3" else "previous"
+if version != "1":
+    for name, index, prior in ((editor, 1, "en"), (chat, 1, "ko")):
+        steps += [
+            (name, index, "select-" + prior, prior, "seed-" + prior),
+            (name, index, "select-abc", "abc", "abc-after-" + prior),
+            (name, index, switch, "ko", "entry-after-" + prior),
+        ]
+        if version == "3" and prior == "en":
+            steps += [
+                (editor, 1, "f19", "en", "caps-to-en"),
+                (editor, 1, "f19", "ko", "caps-to-ko"),
+                (chat, 0, "visit", "en", "restore-other-en"),
+                (editor, 1, "visit", "ko", "restore-caps-ko"),
+            ]
+    # A separate observation, not a performance gate. Actual gaps are measured
+    # inside the keyboard driver because focus checks have variable overhead.
+    steps += [
+        (chat, 0, "select-en", "en", "seed-rapid"),
+        (chat, 0, "select-abc", "abc", "abc-after-rapid"),
+        (chat, 0, switch + "-first", "ko", "rapid-after-en"),
+    ]
 ids = {}
 pids = {}
 results = []
+abc = {}
 visited = set()
 last = None
 for num, (name, window, action, expected, label) in enumerate(steps):
@@ -48,8 +79,9 @@ for num, (name, window, action, expected, label) in enumerate(steps):
             request = keyfile.read_text()
             if request.startswith(f"{num} ") and (not ackfile.exists() or ackfile.read_text() != request):
                 seq, target, command, pid, wid, phase = request.split()
-                assert f"{seq} {target} {command}" == f"{num} {window} {action}"
-                subprocess.run([str(root / "keys"), name, pid, wid, phase], check=True, timeout=8)
+                if f"{seq} {target} {command}" != f"{num} {window} {action}":
+                    raise SystemExit("mismatched key request")
+                subprocess.run([str(root / "keys"), name, pid, wid, phase], check=True, timeout=15)
                 tmp.write_text(request)
                 tmp.replace(ackfile)
         if file.exists() and file.read_text().startswith(f"{num} "):
@@ -62,11 +94,31 @@ for num, (name, window, action, expected, label) in enumerate(steps):
             if log.exists():
                 print(log.read_text(errors="replace")[-1200:])
         raise SystemExit(3)
-    seq, pid, wid, initial, before, first, text, marked, leftover, final, live, ready, context = file.read_text().split()
-    assert pids.setdefault(name, pid) == pid and ids.setdefault((name, window), wid) == wid
-    ok = (text == expected and first == expected and final == expected
+    (seq, pid, wid, initial, before, first, text, marked, leftover,
+     final, live, ready, context, lead) = file.read_text().split()
+    if seq != str(num) or pids.setdefault(name, pid) != pid or ids.setdefault((name, window), wid) != wid:
+        raise SystemExit("unexpected process, window or sequence")
+    language = "en" if expected == "abc" else expected
+    ok = (text == language and first == expected and final == expected
           and marked == ("true" if expected == "ko" else "false")
           and context == expected and leftover == "false" and live == ready == "true")
+    if num >= window_count:
+        if label.startswith("abc-after-"):
+            prior = "ko" if label == "abc-after-ko" else "en"
+            ok = ok and initial == prior and before == "abc"
+        if label.startswith(("entry-", "rapid-")) and initial != "abc":
+            raise SystemExit("invalid ABC trial start " + initial)
+        if action in ("f19", "previous"):
+            ok = ok and before == expected
+        ok = ok and lead == language
+        abc[label] = ok
+        print("abc-case", version, label, "PASS" if ok else "MISS", "action", action,
+              "expected", expected, "initial/before/first/lead/text/final/context",
+              initial, before, first, lead, text, final, context, "marked/leftover/live/focused",
+              marked, leftover, live, ready)
+        if label.startswith(("seed-", "abc-after-")) and not ok:
+            raise SystemExit("invalid source history " + label)
+        continue
     results.append(ok)
     print("installed", version, label, "PASS" if ok else "MISS", "expect", expected,
           "initial/before/first/text/final", initial, before, first, text, final,
@@ -85,5 +137,14 @@ if not control:
     raise SystemExit("IMK positive controls did not pass")
 if not results[1]:
     raise SystemExit("Shift + Space control failed")
-if version == "2" and not all(results):
+if version in ("2", "3") and not all(results):
     raise SystemExit("candidate missed a window scenario")
+if abc:
+    entries = [abc["entry-after-" + prior] for prior in ("en", "ko")]
+    print("abc-total", version, sum(entries), len(entries), "shortcut", switch,
+          "rapid (separate)", abc["rapid-after-en"])
+    if version == "3":
+        extra = [abc[k] for k in ("caps-to-en", "caps-to-ko", "restore-other-en", "restore-caps-ko")]
+        print("abc-followup", version, sum(extra), len(extra))
+        if not all(entries + extra):
+            raise SystemExit("candidate missed an ABC or follow-up scenario")
