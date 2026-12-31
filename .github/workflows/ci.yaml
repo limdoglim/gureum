@@ -14,10 +14,22 @@ jobs:
           check_together: 'yes'
           scandir: 'tools'
   swift-format:
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      - name: Check all pairs of window rules and manual selections
+        run: |
+          swift --version
+          swiftc -D GUREUM_STANDALONE_POLICY_CHECK OSXCore/WindowModePolicy.swift \
+            GureumTests/WindowPolicyCheck.swift -o "$RUNNER_TEMP/window-policy"
+          "$RUNNER_TEMP/window-policy"
       - run: swift format lint --strict --recursive OSXCore OSX GureumTests Preferences OSXTestApp
+      - name: Show formatting differences
+        if: failure()
+        run: |
+          for file in OSXCore/{WindowModes,WindowModePolicy,WindowModeMenu,FrontWindow,InputController,InputReceiver}.swift GureumTests/WindowPolicyCheck.swift; do
+            swift format format "$file" | diff -u "$file" - || true
+          done
   build-and-test:
     runs-on: macos-latest
     steps:
