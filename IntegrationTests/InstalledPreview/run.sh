@@ -72,7 +72,7 @@ trap finish EXIT
 mv "$package/GureumPreview.app" "$app"
 codesign --verify --deep --strict "$app"
 "$app/Contents/MacOS/GureumPreview" --self-test
-if ! "$work/source" install "$work"; then
+if ! "$work/source" install "$work" || ! "$work/source" check "$work"; then
   "$package/build/GureumLiveCheck" --preview --dry-run || true
   exit 3
 fi

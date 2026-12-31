@@ -32,30 +32,48 @@ struct Source {
   @MainActor static func enableInPanel(trace: Bool) -> Bool {
     guard AXIsProcessTrusted() else { print("no UI access"); return false }
     let ws = NSWorkspace.shared
-    if trace { print("frontmost", ws.frontmostApplication?.bundleIdentifier ?? "none") }
+    let active = ws.frontmostApplication?.bundleIdentifier
+    if trace { print("frontmost", active ?? "none") }
+    let settings = "com.apple.systempreferences"
     for app in ws.runningApplications {
       guard let name = app.bundleIdentifier, name.hasPrefix("com.apple."),
-        app.bundleURL?.path.hasPrefix("/System/") == true,
-        app.isActive || ["notification", "input", "uiserver", "useragent", "coreui", "uiagent", "hid", "securityagent"]
+        let path = app.bundleURL?.resolvingSymlinksInPath().path,
+        name == settings || name == active || ["notification", "keyboard", "input", "uiagent"]
           .contains(where: { name.lowercased().contains($0) }) else { continue }
+      let isSettings = name == settings || name.lowercased().contains("keyboard")
+      guard path.hasPrefix("/System/") || (isSettings && path == "/Applications/System Settings.app") else {
+        if trace && isSettings { print("unexpected settings location", path) }
+        continue
+      }
       let appUI = AXUIElementCreateApplication(app.processIdentifier)
-      AXUIElementSetMessagingTimeout(appUI, 0.25)
-      guard let windows = value(appUI, kAXWindowsAttribute) as? [AXUIElement] else { continue }
+      AXUIElementSetMessagingTimeout(appUI, 1.0)
+      var windows = value(appUI, kAXWindowsAttribute) as? [AXUIElement] ?? []
+      if let focus = value(appUI, kAXFocusedWindowAttribute), CFGetTypeID(focus) == AXUIElementGetTypeID() {
+        if !windows.contains(where: { CFEqual($0, focus) }) { windows.append(focus as! AXUIElement) }
+      }
+      if trace && (isSettings || name == active) { print("UI windows", name, windows.count) }
+      var panels = [AXUIElement]()
       for win in windows {
+        panels.append(contentsOf: value(win, "AXSheets") as? [AXUIElement] ?? [])
+        panels.append(contentsOf: (value(win, kAXChildrenAttribute) as? [AXUIElement] ?? []).filter {
+          (value($0, kAXRoleAttribute) as? String) == "AXSheet"
+        })
+      }
+      if panels.isEmpty { panels = windows }
+      for win in panels {
         var entries = [win]
         var labels = [String]()
         var buttons = [(String, AXUIElement)]()
         var index = 0
-        while index < entries.count && index < 100 {
+        while index < entries.count && index < 400 {
           let ui = entries[index]
           index += 1
           let role = value(ui, kAXRoleAttribute) as? String ?? ""
           let title = value(ui, kAXTitleAttribute) as? String ?? ""
-          if role == kAXButtonRole { buttons.append((title, ui)) }
-          if role == kAXStaticTextRole || role == kAXWindowRole {
-            labels.append(title)
-            labels.append(value(ui, kAXValueAttribute) as? String ?? "")
-            labels.append(value(ui, kAXDescriptionAttribute) as? String ?? "")
+          let desc = value(ui, kAXDescriptionAttribute) as? String ?? ""
+          if role == kAXButtonRole { buttons.append((title.isEmpty ? desc : title, ui)) }
+          if role == kAXStaticTextRole || role == kAXWindowRole || role == "AXSheet" || role == "AXGroup" {
+            labels += [title, desc, value(ui, kAXValueAttribute) as? String ?? ""]
           }
           if let children = value(ui, kAXChildrenAttribute) as? [AXUIElement] {
             entries.append(contentsOf: children)
@@ -64,9 +82,17 @@ struct Source {
         let text = labels.joined(separator: " ").lowercased()
         let preview = text.contains("gureum preview") || text.contains("gureumpreview") || text.contains("구름 미리보기")
         let input = text.contains("input") || text.contains("입력") || text.contains("keyboard")
-        if trace || preview { print("test panel", name, preview, input, buttons.map { $0.0 }) }
+        if trace || preview {
+          print("test panel", name, index, preview, input, buttons.map { $0.0 }.filter { !$0.isEmpty }.prefix(24))
+          if isSettings || preview {
+            let hits = labels.filter { word in
+              ["gureum", "input", "keyboard", "구름", "enable"].contains { word.lowercased().contains($0) }
+            }
+            print("settings labels", hits.prefix(10))
+          }
+        }
         let enable = buttons.filter { ["Enable", "Enable Input Method", "활성화"].contains($0.0) }
-        guard preview, input, enable.count == 1, buttons.count <= 4 else { continue }
+        guard preview, input, enable.count == 1, buttons.count <= 10 else { continue }
         let status = AXUIElementPerformAction(enable[0].1, kAXPressAction as CFString)
         print("preview enable button", status.rawValue)
         return status == .success
@@ -104,10 +130,10 @@ struct Source {
         guard let src = find(name) else { print("unavailable", name); continue }
         if !src.enabled { print("enable", name, TISEnableInputSource(src)) }
         if name == id {
-          for trial in 0..<10 {
-            wait(0.6)
+          for trial in 0..<8 {
+            wait(1.5)
             if find(name)?.enabled == true { break }
-            if enableInPanel(trace: trial == 1 || trial == 9) { wait(1); break }
+            if enableInPanel(trace: trial == 1 || trial == 5 || trial == 7) { wait(1); break }
           }
         }
         wait(0.3)
@@ -120,6 +146,17 @@ struct Source {
       }) else {
         print("registration incomplete")
         exit(3)
+      }
+    case "check":
+      guard sources.dropFirst().allSatisfy({ name in
+        TISInputSource.sources(withProperties: [kTISPropertyInputSourceID as String: name] as NSDictionary,
+          includeAllInstalled: false)?.first?.enabled == true
+      }) else {
+        print("registration pending in a new process")
+        _ = enableInPanel(trace: true)
+        wait(2)
+        guard find(id)?.enabled == true else { exit(3) }
+        return
       }
     case "select":
       if let source = find(id + ".qwerty") {

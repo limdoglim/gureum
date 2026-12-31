@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26-intel]
+        os: [macos-latest, macos-26-intel]
         preview: ["1", "2"]
     steps:
       - uses: actions/checkout@v7
