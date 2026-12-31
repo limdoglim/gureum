@@ -41,6 +41,27 @@ GUREUM_TEST_SELECTION=1 bash tools/compare/build.sh "$work" after "$PWD/OSXCore"
 | 메뉴 전환, Shift + Space 직후 다른 전환 | 0/60 | 60/60 |
 | ABC 유지, Shift + Space 직후 시스템 응답 지연 | 60/60 | 60/60 |
 
+### 미리보기 6과 7의 Caps Lock 비교
+
+두 버전에 같은 `SelectionCases.swift`를 연결합니다. 아래 시험은 물리 키가 눌려 있는 동안 시스템에서 받은 대문자 상태가 누르기 직전과 다르다고 가정합니다. `PreviewCaps`를 대신하는 모의 객체에 직전 상태를 지정하고, 실제 입력 처리 코드가 그 상태를 사용하는지 검사합니다. 미리보기 6은 이 정보를 사용하지 않습니다.
+
+| 조건 | 미리보기 6 | 미리보기 7 |
+| --- | ---: | ---: |
+| 잠금이 꺼져 있었지만 입력 이벤트에는 켜졌다고 표시됨. 기대 결과 `gks` | 0/30 | 30/30 |
+| 잠금이 켜져 있었지만 입력 이벤트에는 꺼졌다고 표시됨. 기대 결과 `GKS` | 0/30 | 30/30 |
+| 기존 자판 선택 회귀 시험 10종 | 300/300 | 300/300 |
+
+```sh
+mkdir -p "$work/preview6"
+git archive ba29a9a OSXCore | tar -x -C "$work/preview6"
+GUREUM_TEST_SELECTION=1 bash tools/compare/build.sh "$work" before-hold "$work/preview6/OSXCore"
+GUREUM_TEST_SELECTION=1 bash tools/compare/build.sh "$work" after-hold "$PWD/OSXCore"
+"$work/before-hold" --selection || echo 'lost-lock과 unwanted-lock 결과를 확인하세요'
+"$work/after-hold" --selection
+```
+
+패키지의 입력기 자체 검사에는 0.5초 경계와 창 전환, 보안 입력, 타이머와 키를 떼는 순서 등을 검사하는 724개 사례가 포함됩니다. 이 시험에서는 실제 키보드의 잠금을 바꾸지 않습니다. 따로 각 기기에서 짧게 눌러 한영 전환, 길게 눌러 원래 자판 복귀와 대문자 입력, 다시 길게 눌러 소문자 입력을 확인해야 합니다.
+
 ### 창별 복원 시험에서 창 번호 구분하기
 
 `"$work/after" --windows`를 실행하면 첫 세 창의 실제 `NSWindow.windowNumber`를 표시한다. 세 번호가 모두 0인 격리 환경에서는 같은 앱의 창 두 개를 구분할 수 없다. 이 환경에서 두 버전 모두 340/400이었고, `"$work/after" --windows-synthetic`로 각 창에 별도의 시험 번호를 지정하면 두 버전 모두 400/400이었다. 이 대조 시험은 창별 정책만 검증한다. 실제 창 식별은 서로 다른 유효한 창 번호가 표시되는 환경에서 별도로 확인한다.
