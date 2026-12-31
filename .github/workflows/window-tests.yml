@@ -31,6 +31,9 @@ jobs:
           git archive FETCH_HEAD OSXCore | tar -xf - -C "$RUNNER_TEMP/old"
           sw_vers
           swift --version
+      - name: Verify the foreground process and window IDs in two regular applications
+        shell: bash
+        run: bash tools/window-session/run.sh --test-session
       - name: Build and verify the Apple Silicon preview after extraction
         if: runner.arch == 'ARM64'
         shell: bash
