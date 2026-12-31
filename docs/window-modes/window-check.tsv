@@ -1,0 +1,31 @@
+window	new-a-responder	PASS
+window	new-a	PASS
+window	field-in-a-responder	PASS
+window	field-in-a	PASS
+window	new-b-responder	PASS
+window	new-b	PASS
+window	restore-a-responder	PASS
+window	restore-a	PASS
+window	restore-b-responder	PASS
+window	restore-b	PASS
+window	new-c-korean-responder	PASS
+window	new-c-korean	PASS
+window	restore-a-again-responder	PASS
+window	restore-a-again	PASS
+window	restore-c-responder	PASS
+window	restore-c	PASS
+window	enter-english-responder	PASS
+window	enter-english	PASS
+window	enter-korean-responder	PASS
+window	enter-korean	PASS
+window	disabled-responder	PASS
+window	disabled	PASS
+window	forgotten-c-responder	PASS
+window	forgotten-c	PASS
+window-process	SKIP	0/12 matching frontmost app, PID and window ID	12 unavailable
+window-key	SKIP	0/12 key windows
+window-cg	PASS	12/12 matching IDs	0 unavailable
+window-check	24 AppKit/policy checks passed	0 failures
+menu-check	PASS	copy, stale menu, process, app, toggle and reset
+memory-check	PASS	eviction, process exit and recycled ID
+retry-check	PASS	manual selection before window identification
