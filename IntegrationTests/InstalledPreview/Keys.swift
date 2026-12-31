@@ -4,6 +4,7 @@
 import AppKit
 import Carbon
 import Darwin
+import IOKit.hidsystem
 
 @main
 struct Keys {
@@ -15,7 +16,7 @@ struct Keys {
       ["SessionEditor", "SessionChat"].contains(args[1]),
       let pid = pid_t(args[2]), let number = CGWindowID(args[3]),
       CGPreflightPostEventAccess(), !IsSecureEventInputEnabled(),
-      let source = CGEventSource(stateID: .privateState) else { exit(10) }
+      let source = CGEventSource(stateID: .hidSystemState) else { exit(10) }
     let app = NSApplication.shared
     _ = app.setActivationPolicy(.prohibited)
     app.finishLaunching()
@@ -36,7 +37,7 @@ struct Keys {
         FrontWindow.number(for: pid) == number, !IsSecureEventInputEnabled()
       else { print("test window no longer active"); exit(12) }
     }
-    let rapid = ["previous-first", "f19-first"].contains(args[4])
+    let rapid = args[4] == "f19-first"
     @discardableResult
     func key(_ code: CGKeyCode, down: Bool, flags: CGEventFlags = []) -> UInt64 {
       guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
@@ -57,19 +58,17 @@ struct Keys {
       key(56, down: true, flags: .maskShift)
       stroke(49, flags: .maskShift)
       key(56, down: false)
-    case "previous", "previous-first", "f19", "f19-first":
-      let pressed: UInt64
-      if args[4].hasPrefix("previous") {
-        // Stock macOS binding for the user's old "previous input source" action.
-        key(CGKeyCode(kVK_Control), down: true, flags: .maskControl)
-        pressed = key(CGKeyCode(kVK_Space), down: true, flags: .maskControl)
-        key(CGKeyCode(kVK_Space), down: false, flags: .maskControl)
-        key(CGKeyCode(kVK_Control), down: false)
-      } else {
-        // Caps Lock -> F19, without installing Karabiner in CI.
-        pressed = key(CGKeyCode(kVK_F19), down: true)
-        key(CGKeyCode(kVK_F19), down: false)
-      }
+    case "system-previous":
+      // Secondary probe only. The runner may not bind Ctrl+Space at all.
+      let control = CGEventFlags.maskControl.union(
+        CGEventFlags(rawValue: UInt64(NX_DEVICELCTLKEYMASK)))
+      key(CGKeyCode(kVK_Control), down: true, flags: control)
+      stroke(CGKeyCode(kVK_Space), flags: control)
+      key(CGKeyCode(kVK_Control), down: false)
+    case "f19", "f19-first":
+      // Same Caps Lock -> F19 output in both versions. No Karabiner in CI.
+      let pressed = key(CGKeyCode(kVK_F19), down: true, flags: .maskSecondaryFn)
+      key(CGKeyCode(kVK_F19), down: false, flags: .maskSecondaryFn)
       if rapid {
         // No round trip to the driver between switching and sending "g".
         let first = key(CGKeyCode(kVK_ANSI_G), down: true)

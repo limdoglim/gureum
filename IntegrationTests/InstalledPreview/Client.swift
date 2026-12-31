@@ -9,9 +9,10 @@ struct Client {
   static let id = "org.youknowone.inputmethod.Gureum.preview"
   static let root = Bundle.main.bundleURL.deletingLastPathComponent()
   static let name = Bundle.main.bundleURL.deletingPathExtension().lastPathComponent
-  static let deadline = Date().addingTimeInterval(210)
+  static let deadline = Date().addingTimeInterval(300)
   static var last = ""
   static var windows: [NSWindow] = []
+  static var beforeABC: (window: Int, source: String)?
 
   static func file(_ suffix: String) -> URL {
     root.appendingPathComponent(name + "." + suffix)
@@ -124,20 +125,40 @@ struct Client {
       }
       return
     }
-    let initial = mode()
+    let identifier = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue().identifier
+    let initial = mode(identifier)
+    // A source is eligible for replay only once, in the very next step of
+    // the same process and window. Never carry a prior ABC trial forward.
+    let history = beforeABC
+    beforeABC = nil
     switch action {
-    case "start", "select-ko", "select-en", "select-abc":
-      let suffix = action == "select-ko" ? ".han2" : ".qwerty"
-      let target = action == "select-abc" ? abc : id + suffix
+    case "start", "select-ko", "select-en", "select-abc", "replay-history":
+      let target: String
+      if action == "replay-history" {
+        guard initial == "abc", let history, history.window == w.windowNumber else { exit(7) }
+        target = history.source
+      } else if action == "select-abc" {
+        guard let identifier, initial == "ko" || initial == "en" else { exit(7) }
+        beforeABC = (w.windowNumber, identifier)
+        target = abc
+      } else {
+        target = id + (action == "select-ko" ? ".han2" : ".qwerty")
+      }
       let list = TISInputSource.sources(
         withProperties: [kTISPropertyInputSourceID as String: target] as NSDictionary,
         includeAllInstalled: false)
-      guard let source = list?.first else { print("no enabled source"); exit(5) }
+      guard let source = list?.first, source.enabled, source.identifier == target else {
+        print("no enabled source")
+        exit(5)
+      }
       let status = TISSelectInputSource(source)
       print("TIS selection", action, status)
       fflush(stdout)
       guard status == noErr else { exit(6) }
-    case "toggle", "previous", "f19", "previous-first", "f19-first":
+    case "toggle", "system-previous", "f19", "f19-first":
+      if action == "system-previous" || action == "f19-first" || initial == "abc" {
+        guard initial == "abc", history?.window == w.windowNumber else { exit(7) }
+      }
       type(w, sequence, initial, shortcut: action)
       return
     case "visit":

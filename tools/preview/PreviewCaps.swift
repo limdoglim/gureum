@@ -1,5 +1,12 @@
 import AppKit
 import Carbon
+import os.log
+
+private func capsProbe(_ message: @autoclosure () -> String) {
+  #if GUREUM_CAPS_PROBE
+    os_log("GureumCaps %{public}@", type: .default, message())
+  #endif
+}
 
 /// Karabiner maps Caps Lock to F19. Claim just this key on ABC; the IMK
 /// client processes the same key locally once a Gureum layout is active.
@@ -34,6 +41,17 @@ final class PreviewCaps: NSObject {
         name: Notification.Name(name! as String), object: nil,
         suspensionBehavior: .deliverImmediately)
     }
+    center.addObserver(
+      self, selector: #selector(preferenceChanged(_:)),
+      name: Notification.Name("org.youknowone.Gureum.preview.CapsChanged"), object: nil,
+      suspensionBehavior: .deliverImmediately)
+    refresh()
+  }
+
+  @objc private func preferenceChanged(_ notice: Notification) {
+    // A notification cannot set a preference or switch the input source.
+    _ = Configuration.shared.synchronize()
+    if !enabled { WindowModes.shared.cancelABCEntry() }
     refresh()
   }
 
@@ -70,6 +88,7 @@ final class PreviewCaps: NSObject {
       UInt32(kVK_F19), 0,
       EventHotKeyID(signature: Self.signature, id: 1), GetApplicationEventTarget(),
       OptionBits(kEventHotKeyExclusive), &hotKey)
+    capsProbe("register \(status)")
     guard status == noErr, hotKey != nil else {
       warning = "F19 등록 실패 · 시스템의 이전 입력 소스 단축키를 확인하세요"
       return false
@@ -106,6 +125,7 @@ final class PreviewCaps: NSObject {
   }
 
   private func refresh() {
+    capsProbe("refresh enabled \(enabled) abc \(selected == Self.abc) layouts \(source(.han2) != nil),\(source(.qwerty) != nil)")
     guard enabled, selected == Self.abc else {
       unregister()
       return
@@ -119,6 +139,7 @@ final class PreviewCaps: NSObject {
   }
 
   private func pressed() {
+    capsProbe("pressed ABC \(selected == Self.abc) secure \(IsSecureEventInputEnabled())")
     guard hotKey != nil, enabled, !IsSecureEventInputEnabled(), selected == Self.abc,
       let target = source(.han2), source(.qwerty) != nil,
       let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
@@ -129,6 +150,7 @@ final class PreviewCaps: NSObject {
     // even when the window was last used in English.
     WindowModes.shared.beginABCEntry(window)
     let status = TISSelectInputSource(target)
+    capsProbe("select \(status) matched \(selected == target.identifier)")
     if status != noErr {
       WindowModes.shared.cancelABCEntry()
       warning = "두벌식 선택 실패 · 입력 소스를 확인하세요"

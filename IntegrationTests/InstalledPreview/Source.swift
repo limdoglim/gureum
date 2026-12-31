@@ -21,6 +21,32 @@ struct Source {
     RunLoop.main.run(until: Date().addingTimeInterval(seconds))
   }
 
+  static func describeShortcuts() {
+    // Read only. An absent preference is not proof that the default is active.
+    let domain = UserDefaults.standard.persistentDomain(forName: "com.apple.symbolichotkeys")
+    let saved = domain?["AppleSymbolicHotKeys"] as? [String: Any]
+    if let previous = saved?["60"] as? [String: Any],
+      let policy = previous["enabled"] as? NSNumber,
+      let value = previous["value"] as? [String: Any], let params = value["parameters"] as? [Int],
+      params.count == 3 {
+      print("system-previous binding enabled/key/modifiers", policy.boolValue, params[1], params[2])
+    } else {
+      print("system-previous binding not explicitly available")
+    }
+    var array: Unmanaged<CFArray>?
+    if CopySymbolicHotKeys(&array) == noErr,
+      let keys = array?.takeRetainedValue() as? [[String: Any]] {
+      for (code, flags) in [(kVK_Space, controlKey), (kVK_F19, 0)] {
+        let active = keys.contains { item in
+          (item["kHISymbolicHotKeyCode"] as? Int) == code
+            && (item["kHISymbolicHotKeyModifiers"] as? Int) == flags
+            && (item["kHISymbolicHotKeyEnabled"] as? Bool) == true
+        }
+        print("symbolic shortcut code/carbon-modifiers/enabled", code, flags, active)
+      }
+    }
+  }
+
   // Only the signed Apple UI for this specific preview in a fresh hosted test
   // account. Do not change permissions, use keystrokes, or press generic buttons.
   static func value(_ element: AXUIElement, _ attribute: String) -> AnyObject? {
@@ -188,6 +214,7 @@ struct Source {
         exit(3)
       }
     case "check":
+      if version != "1" { describeShortcuts() }
       guard sources.dropFirst().allSatisfy({ name in
         TISInputSource.sources(withProperties: [kTISPropertyInputSourceID as String: name] as NSDictionary,
           includeAllInstalled: false)?.first?.enabled == true

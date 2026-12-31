@@ -32,13 +32,13 @@ steps = [
 window_count = len(steps)
 # The first two controls in each trial establish the actual source history.
 # Never count a trial started from U.S. or from an unverified previous layout.
-switch = "f19" if version == "3" else "previous"
+histories = ((editor, 1, "en"), (chat, 1, "ko"))
 if version != "1":
-    for name, index, prior in ((editor, 1, "en"), (chat, 1, "ko")):
+    for name, index, prior in histories:
         steps += [
             (name, index, "select-" + prior, prior, "seed-" + prior),
             (name, index, "select-abc", "abc", "abc-after-" + prior),
-            (name, index, switch, "ko", "entry-after-" + prior),
+            (name, index, "f19", "ko", "entry-after-" + prior),
         ]
         if version == "3" and prior == "en":
             steps += [
@@ -52,12 +52,25 @@ if version != "1":
     steps += [
         (chat, 0, "select-en", "en", "seed-rapid"),
         (chat, 0, "select-abc", "abc", "abc-after-rapid"),
-        (chat, 0, switch + "-first", "ko", "rapid-after-en"),
+        (chat, 0, "f19-first", "ko", "rapid-after-en"),
     ]
+if version == "2":
+    # Neither diagnostic contributes to the F19 comparison. Replay exactly the
+    # source observed by the GUI before switching to ABC, then separately try
+    # Ctrl+Space. The host need not have a working previous-source shortcut.
+    for diagnostic in ("replay-history", "system-previous"):
+        for name, index, prior in histories:
+            case = diagnostic + "-" + prior
+            steps += [
+                (name, index, "select-" + prior, prior, "seed-" + case),
+                (name, index, "select-abc", "abc", "abc-after-" + case),
+                (name, index, diagnostic, prior, case),
+            ]
 ids = {}
 pids = {}
 results = []
 abc = {}
+replayed_korean = 0
 visited = set()
 last = None
 for num, (name, window, action, expected, label) in enumerate(steps):
@@ -104,13 +117,25 @@ for num, (name, window, action, expected, label) in enumerate(steps):
           and context == expected and leftover == "false" and live == ready == "true")
     if num >= window_count:
         if label.startswith("abc-after-"):
-            prior = "ko" if label == "abc-after-ko" else "en"
+            prior = "ko" if label.endswith("-ko") else "en"
             ok = ok and initial == prior and before == "abc"
-        if label.startswith(("entry-", "rapid-")) and initial != "abc":
+        if label.startswith(("entry-", "rapid-", "replay-history-", "system-previous-")) and initial != "abc":
             raise SystemExit("invalid ABC trial start " + initial)
-        if action in ("f19", "previous"):
+        if action in ("f19", "system-previous", "replay-history"):
             ok = ok and before == expected
         ok = ok and lead == language
+        if action in ("replay-history", "system-previous"):
+            state = "RESTORED" if ok else "MISMATCH"
+            if before == first == final == context == "abc":
+                state = "UNCHANGED"
+            print(action, version, "prior", expected, state, "initial/before/first/lead/text/final/context",
+                  initial, before, first, lead, text, final, context, "marked/leftover/live/focused",
+                  marked, leftover, live, ready)
+            if action == "replay-history":
+                if not ok:
+                    raise SystemExit("TIS replay of the verified prior layout failed")
+                replayed_korean += int(text == "ko")
+            continue
         abc[label] = ok
         print("abc-case", version, label, "PASS" if ok else "MISS", "action", action,
               "expected", expected, "initial/before/first/lead/text/final/context",
@@ -141,8 +166,10 @@ if version in ("2", "3") and not all(results):
     raise SystemExit("candidate missed a window scenario")
 if abc:
     entries = [abc["entry-after-" + prior] for prior in ("en", "ko")]
-    print("abc-total", version, sum(entries), len(entries), "shortcut", switch,
+    print("abc-total", version, sum(entries), len(entries), "shortcut", "f19",
           "rapid (separate)", abc["rapid-after-en"])
+    if version == "2":
+        print("replay-history-simulated", version, "Korean entries", replayed_korean, len(histories))
     if version == "3":
         extra = [abc[k] for k in ("caps-to-en", "caps-to-ko", "restore-other-en", "restore-caps-ko")]
         print("abc-followup", version, sum(extra), len(extra))

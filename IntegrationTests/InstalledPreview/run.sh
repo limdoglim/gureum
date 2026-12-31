@@ -44,7 +44,7 @@ else
   export FRAMEWORKS="$work/deps/Frameworks"
   bash "$root/compare/deps.sh" "$work/deps"
   bash "$root/distribution/hangul.sh" "$work/deps"
-  bash "$root/preview/build.sh" "$work/deps" "$package"
+  GUREUM_CAPS_PROBE=1 bash "$root/preview/build.sh" "$work/deps" "$package"
   mkdir -p "$package/build"
   xcrun swiftc -swift-version 5 -O "$root"/live-check/{main,TextEdit}.swift -o "$package/build/GureumLiveCheck"
   codesign --force --sign - --timestamp=none "$package/build/GureumLiveCheck"
@@ -99,6 +99,7 @@ else
 fi
 # Read only system diagnostics for the test input method, never typed text.
 if [[ $status != 0 ]]; then
+  /usr/bin/log show --last 5m --style compact --predicate 'process == "GureumPreview" AND eventMessage CONTAINS "GureumCaps"' | tail -32 || true
   /usr/bin/log show --last 3m --style compact --predicate 'process == "GureumPreview" AND (messageType == error OR messageType == fault)' | tail -18 || true
 fi
 exit "$status"

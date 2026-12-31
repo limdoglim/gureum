@@ -35,7 +35,9 @@ for file in keyboards/hangul-keyboard-2-full.xml hanja/{hanjac,hanjar,hanjaw,mss
 done
 minimum=${MACOSX_DEPLOYMENT_TARGET:-$(xcrun swiftc -print-target-info | python3 -c 'import json,sys; print(json.load(sys.stdin)["target"]["triple"].split("macosx")[-1])')}
 python3 "$here/prepare.py" "$root" "$work" "$stage" "$minimum"
-xcrun swiftc -swift-version 5 -D GUREUM_PREVIEW -O -whole-module-optimization -module-name GureumPreview \
+extra=(-D GUREUM_PREVIEW)
+if [[ ${GUREUM_CAPS_PROBE:-0} == 1 ]]; then extra+=(-D GUREUM_CAPS_PROBE); fi
+xcrun swiftc -swift-version 5 "${extra[@]}" -O -whole-module-optimization -module-name GureumPreview \
   -target "$(uname -m)-apple-macosx$minimum" \
   -module-cache-path "$stage/cache" -I "$work/headers" -I "$work/modules" \
   "$work"/modules/lib{SwiftIOKit,SwiftCoreServices,Fuse}.a \
