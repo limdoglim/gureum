@@ -36,13 +36,34 @@ struct Source {
     let settings = "com.apple.systempreferences"
     let keyboard = "com.apple.Keyboard-Settings.extension"
     guard active == settings || active == keyboard else { return false }
+    let focus = value(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute)
+    var focusPID: pid_t = 0
+    if let focus, CFGetTypeID(focus) == AXUIElementGetTypeID() {
+      _ = AXUIElementGetPid(focus as! AXUIElement, &focusPID)
+    }
     for app in ws.runningApplications {
       guard let name = app.bundleIdentifier, name == settings || name == keyboard,
         app.bundleURL?.resolvingSymlinksInPath().path.hasPrefix("/System/") == true
       else { continue }
       let appUI = AXUIElementCreateApplication(app.processIdentifier)
       AXUIElementSetMessagingTimeout(appUI, 1.0)
-      let windows = value(appUI, kAXWindowsAttribute) as? [AXUIElement] ?? []
+      var windows = value(appUI, kAXWindowsAttribute) as? [AXUIElement] ?? []
+      if let win = value(appUI, kAXFocusedWindowAttribute), CFGetTypeID(win) == AXUIElementGetTypeID() {
+        windows.append(win as! AXUIElement)
+      }
+      if app.processIdentifier == focusPID, let focus, CFGetTypeID(focus) == AXUIElementGetTypeID() {
+        for key in [kAXWindowAttribute, kAXTopLevelUIElementAttribute] {
+          if let win = value(focus as! AXUIElement, key), CFGetTypeID(win) == AXUIElementGetTypeID() {
+            windows.append(win as! AXUIElement)
+          }
+        }
+      }
+      if windows.isEmpty {
+        windows = (value(appUI, kAXChildrenAttribute) as? [AXUIElement] ?? []).filter {
+          (value($0, kAXRoleAttribute) as? String) != "AXMenuBar"
+        }
+      }
+      if trace { print("Settings windows", name, windows.count) }
       var panels = [AXUIElement]()
       for win in windows {
         panels.append(contentsOf: value(win, "AXSheets") as? [AXUIElement] ?? [])
@@ -122,14 +143,18 @@ struct Source {
           open.arguments = ["x-apple.systempreferences:com.apple.Keyboard-Settings.extension"]
           try open.run()
           open.waitUntilExit()
-          wait(5)
+          wait(7)
+          _ = enableInPanel(trace: true)
         }
         if !src.enabled { print("enable", name, TISEnableInputSource(src)) }
         if name == id {
-          for trial in 0..<6 {
+          for trial in 0..<9 {
             wait(1.5)
             if find(name)?.enabled == true { break }
-            if enableInPanel(trace: trial == 1 || trial == 5) { wait(1); break }
+            if enableInPanel(trace: trial == 1 || trial == 5 || trial == 8) { wait(2); break }
+            if trial == 4, let parent = find(name), !parent.enabled {
+              print("retry enable after Settings startup", TISEnableInputSource(parent))
+            }
           }
         }
         wait(0.3)
