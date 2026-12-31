@@ -54,6 +54,9 @@ func windowCases(rounds: Int) {
   let app = NSApplication.shared
   _ = app.setActivationPolicy(.accessory)
   app.finishLaunching()
+  #if CANDIDATE_WINDOWS
+    menuAndMemoryChecks()
+  #endif
   let en = GureumInputSource.qwerty.rawValue, ko = GureumInputSource.han2.rawValue
   let app1 = "test.editor", app2 = "test.chat"
   var results: [String: Int] = [:]
@@ -147,3 +150,48 @@ func windowCases(rounds: Int) {
   for name in results.keys.sorted() { print("focus",name,results[name]!,rounds,separator:"\t") }
   print("focus-total",results.values.reduce(0,+),count,separator:"\t")
 }
+
+#if CANDIDATE_WINDOWS
+  private func menuAndMemoryChecks() {
+    let bundle = "test.menu"
+    let pid = getpid()
+    let choices = WindowModeMenu()
+    func items() -> [NSMenuItem] {
+      let menu = NSMenu()
+      menu.autoenablesItems = false
+      choices.install(on: menu, pid: pid, bundle: bundle, name: "Test")
+      return menu.items.filter { $0.action == #selector(InputController.chooseWindowRule(_:)) }
+    }
+    let first = items()
+    precondition(first.count == 5 && first[0].state == .on)
+    precondition(!choices.apply(first[1], pid: pid + 1, bundle: bundle))
+    precondition(!choices.apply(first[1], pid: pid, bundle: "test.other"))
+    let next = items()
+    precondition(!choices.apply(first[1], pid: pid, bundle: bundle))
+    let copied = next[1].copy() as! NSMenuItem
+    let command = [kIMKCommandMenuItemName as String: copied] as NSDictionary
+    precondition(choices.apply(command, pid: pid, bundle: bundle))
+    precondition(WindowModeSettings.rule(for: bundle) == .newKorean)
+    precondition(WindowModeSettings.rule(for: "test.other") == .standard)
+    precondition(!choices.apply(command, pid: pid, bundle: bundle))
+    WindowModeSettings.enabled = false
+    precondition(items()[1].state == .on)
+    WindowModeSettings.enabled = true
+    precondition(choices.apply(items()[0], pid: pid, bundle: bundle))
+    precondition(WindowModeSettings.rule(for: bundle) == .standard)
+    print("menu-check\tPASS\tcopy, stale menu, process, app, toggle and reset")
+    var policy = WindowModePolicy<Int>(limit: 2)
+    precondition(policy.focus(1, app: "a", rule: .standard) == .english)
+    policy.remember(.korean)
+    _ = policy.focus(2, app: "a", rule: .standard)
+    _ = policy.focus(3, app: "b", rule: .standard)
+    precondition(policy.focus(1, app: "a", rule: .standard) == .english)
+    policy.remember(.korean)
+    policy.discard { _, app in app == "a" }
+    precondition(policy.active == nil)
+    precondition(policy.focus(1, app: "a", rule: .standard) == .english)
+    policy.remember(.korean)
+    precondition(policy.focus(1, app: "b", rule: .standard) == .english)
+    print("memory-check\tPASS\teviction, process exit and recycled ID")
+  }
+#endif

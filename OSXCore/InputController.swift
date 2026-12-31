@@ -51,6 +51,7 @@ public class InputController: IMKInputController {
   var lastFlags = NSEvent.ModifierFlags(rawValue: 0)
   var updating = false
   private var transitions = LayoutTransitions()
+  private let windowMenu = WindowModeMenu()
 
   func requestMode(_ mode: String, client: IMKTextInput) {
     WindowModes.shared.remember(mode, from: self)
@@ -300,7 +301,26 @@ extension InputController {  // IMKMouseHandling
 
 extension InputController {  // IMKCustomCommands
   public override func menu() -> NSMenu! {
-    return (NSApplication.shared.delegate! as! GureumApplicationDelegate).menu
+    guard let original = (NSApplication.shared.delegate as? GureumApplicationDelegate)?.menu,
+      let copy = original.copy() as? NSMenu
+    else { return nil }
+    let app = NSWorkspace.shared.frontmostApplication
+    windowMenu.install(on: copy, pid: app?.processIdentifier, bundle: app?.bundleIdentifier,
+                       name: app?.localizedName)
+    return copy
+  }
+
+  @objc func toggleWindowModes(_ sender: Any) {
+    WindowModeSettings.enabled.toggle()
+  }
+
+  @objc func chooseWindowRule(_ sender: Any) {
+    let app = NSWorkspace.shared.frontmostApplication
+    guard windowMenu.apply(sender, pid: app?.processIdentifier, bundle: app?.bundleIdentifier)
+    else {
+      NSSound.beep()
+      return
+    }
   }
 }
 

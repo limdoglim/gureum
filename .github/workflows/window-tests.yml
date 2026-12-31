@@ -34,6 +34,6 @@ jobs:
         if: always()
         shell: bash
         run: |
-          for file in OSXCore/{WindowModes,WindowModePolicy,FrontWindow,InputController}.swift; do
+          for file in OSXCore/{WindowModes,WindowModePolicy,WindowModeMenu,FrontWindow,InputController}.swift; do
             swift format format "$file" | diff -u "$file" - || true
           done

@@ -94,6 +94,7 @@
 		388186AB21EB3E72004B7FDB /* Configuration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38C2AE4C208795E700FE211A /* Configuration.swift */; };
 		388186AC21EB3FDD004B7FDB /* Debug.swift in Sources */ = {isa = PBXBuildFile; fileRef = 381DB19A21678B74005A37B9 /* Debug.swift */; };
 		FA112233445566778899AA01 /* LayoutTransitions.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA112233445566778899BB01 /* LayoutTransitions.swift */; };
+		FA112233445566778899AA06 /* WindowModeMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA112233445566778899BB06 /* WindowModeMenu.swift */; };
 		FA112233445566778899AA05 /* FrontWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA112233445566778899BB05 /* FrontWindow.swift */; };
 		FA112233445566778899AA04 /* WindowModes.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA112233445566778899BB04 /* WindowModes.swift */; };
 		FA112233445566778899AA03 /* WindowModePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA112233445566778899BB03 /* WindowModePolicy.swift */; };
@@ -396,6 +397,7 @@
 		E54B8381214299EB00527218 /* GureumComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GureumComposer.swift; sourceTree = "<group>"; };
 		E5A0EA092139098800D4AD69 /* GureumAppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GureumAppDelegate.swift; sourceTree = "<group>"; };
 		FA112233445566778899BB01 /* LayoutTransitions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutTransitions.swift; sourceTree = "<group>"; };
+		FA112233445566778899BB06 /* WindowModeMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowModeMenu.swift; sourceTree = "<group>"; };
 		FA112233445566778899BB05 /* FrontWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrontWindow.swift; sourceTree = "<group>"; };
 		FA112233445566778899BB04 /* WindowModes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowModes.swift; sourceTree = "<group>"; };
 		FA112233445566778899BB03 /* WindowModePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowModePolicy.swift; sourceTree = "<group>"; };
@@ -605,6 +607,7 @@
 				38B9550D22A833E900A9D6E1 /* SystemConfigurationWatcher.swift */,
 				38AC8D49217C4EDA00E4B332 /* InputReceiver.swift */,
 				FA112233445566778899BB01 /* LayoutTransitions.swift */,
+				FA112233445566778899BB06 /* WindowModeMenu.swift */,
 				FA112233445566778899BB05 /* FrontWindow.swift */,
 				FA112233445566778899BB04 /* WindowModes.swift */,
 				FA112233445566778899BB03 /* WindowModePolicy.swift */,
@@ -1134,6 +1137,7 @@
 				3881868821EB2D8D004B7FDB /* GureumApplicationDelegate.swift in Sources */,
 				3881869321EB2DC0004B7FDB /* Configuration.swift in Sources */,
 				FA112233445566778899AA01 /* LayoutTransitions.swift in Sources */,
+				FA112233445566778899AA06 /* WindowModeMenu.swift in Sources */,
 				FA112233445566778899AA05 /* FrontWindow.swift in Sources */,
 				FA112233445566778899AA04 /* WindowModes.swift in Sources */,
 				FA112233445566778899AA03 /* WindowModePolicy.swift in Sources */,

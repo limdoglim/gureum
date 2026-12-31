@@ -5,9 +5,9 @@
 
 # 구름 입력기
 
-> **이 포크의 비공식 미리보기** · [설치와 복구](tools/distribution/README.md) · [비교 결과와 한계](docs/ime-stability/README.md) · [릴리스](https://github.com/limdoglim/gureum/releases)
+> **이 포크의 비공식 미리보기** · [설치와 복구](tools/distribution/README.md) · [창 전환 비교 결과](docs/window-modes/README.md) · [이전 시험](docs/ime-stability/README.md) · [릴리스](https://github.com/limdoglim/gureum/releases)
 >
-> Apple Silicon용 두벌식·쿼티 시험판입니다. Shift + Space와 선택형 오른쪽 ⌘ 전환, 조합 확정·삭제 처리를 변경했습니다. 미리보기 앱은 기존 구름과 분리되어 있습니다. 아래 원 프로젝트의 Homebrew 안내는 공식판 설치용입니다.
+> Apple Silicon용 두벌식·쿼티 시험판입니다. 새 창에서는 영문으로 시작하고 기존 창은 마지막 한영 상태를 복원합니다. 입력 메뉴에서 현재 앱별로 동작을 바꿀 수 있습니다. 미리보기 앱은 기존 구름과 분리되어 있습니다. 아래 원 프로젝트의 Homebrew 안내는 공식판 설치용입니다.
 
 macOS를 위한 새로운 한글 입력기
 

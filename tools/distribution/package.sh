@@ -38,7 +38,7 @@ for dir in live-check right-key preview compare distribution window-check; do
   done
 done
 mkdir -p "$package/docs"
-cp -RX docs/ime-stability "$package/docs/"
+cp -RX docs/ime-stability docs/window-modes "$package/docs/"
 cp -X tools/distribution/README.md COPYING "$package/"
 ditto --norsrc --noextattr -c -k --keepParent "$package" "$stage/test.zip"
 ditto -x -k "$stage/test.zip" "$stage/check"

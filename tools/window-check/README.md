@@ -15,3 +15,18 @@ xcrun swiftc -swift-version 5 -target arm64-apple-macosx14.0 -O \
 - `window-key`는 실제 앱의 키 윈도우가 의도와 일치한 횟수다. 창 활성화가 제한된 환경이라면 불완전한 시스템 포커스 검증을 SKIP으로 표시한다.
 - `window-cg`는 입력기 본체의 FrontWindow로 자기 PID의 전면 창을 조회한 결과다. 화면 갱신이 늦으면 25ms 간격으로 최대 10회 더 확인한다. NSWindow.windowNumber와 다르면 실패다. 창 목록에서 후보를 찾을 수 없을 때만 SKIP으로 기록하고 AppKit의 창 번호를 사용해 나머지 정책 시험을 수행한다.
 - 종료 코드 1은 검사 실패, 2는 잘못된 인자다. 0이어도 SKIP은 통과에 포함하지 않는다. 실제 IMK 처리와 다른 앱의 첫 글자 입력은 별도로 확인해야 한다.
+
+## 입력 엔진 비교
+
+아래 명령은 사용 중인 앱에 키를 보내지 않지만 시험용 창이 전면에 나타납니다. 전용 로그인 세션이나 macOS CI에서 저장소 루트를 기준으로 실행합니다.
+
+```sh
+set -eu
+work=$(mktemp -d /tmp/gureum-windows.XXXXXXXX)
+mkdir "$work/old"
+git archive c23cdefda280a99ba1f88389eff7fb7db2656d03 OSXCore | tar -xf - -C "$work/old"
+bash tools/distribution/package.sh "$work/deps" "$work/out"
+bash tools/window-check/compare.sh "$work/deps" "$work/old/OSXCore"
+```
+
+`compare.sh`는 위 창 번호 시험에 이어 두 소스 트리의 이벤트 처리기와 한글 합성기를 빌드합니다. 같은 창과 다른 입력 칸을 오가면서 macOS가 특정 모드를 보고하는 상황을 재현합니다. `--windows` 시험은 각 버전에서 20개 조건을 20회씩 반복합니다. 각 입력 결과는 문자열 전체, 최종 자판, 미확정 조합 여부 세 가지가 모두 기대와 일치해야 통과합니다. `previous-focus.tsv`와 `candidate-focus.tsv`에 조건별 결과가 남습니다. 이전 버전은 새 동작에 맞지 않을 수 있으므로 통과를 강제하지 않습니다. 양쪽 엔진에서 기존 16개 항목과 일반 전환 100회도 별도로 확인합니다.

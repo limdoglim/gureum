@@ -41,6 +41,9 @@ final class WindowModes {
   private var checkedRevision: UInt64 = 0
   private var lastKey: TimeInterval = 0
   private var firstKey = false
+  private var activatedAt: TimeInterval = 0
+  private weak var unresolved: InputController?
+  private var retryAfter: TimeInterval = 0
   private var restoring = false
 
   #if GUREUM_WINDOW_TEST
@@ -61,7 +64,9 @@ final class WindowModes {
             let pid = app.processIdentifier
             if notification == NSWorkspace.didTerminateApplicationNotification {
               self.history.discard { key, _ in key.pid == pid }
-            } else if self.history.active?.pid != pid {
+            } else if self.history.active?.pid != pid,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+            {
               self.history.blur()
               self.owner = nil
             }
@@ -82,6 +87,7 @@ final class WindowModes {
   }
 
   func invalidate() {
+    unresolved = nil
     revision &+= 1
   }
 
@@ -112,19 +118,24 @@ final class WindowModes {
     let check = activation || pending || rebind || revision != checkedRevision || now - lastKey > 0.35
     if !activation { lastKey = now }
     guard check else { return }
+    if !activation && unresolved === controller && now < retryAfter { return }
     guard let key = resolve(client) else {
       // Unknown focus is never a reason to change the user's input source.
       owner = nil
+      unresolved = activation ? nil : controller
+      retryAfter = now + 0.15
       firstKey = false
       return
     }
+    unresolved = nil
     checkedRevision = revision
     let rule = WindowModeSettings.rule(for: key.bundle)
     let moved = history.active != key
     let target = history.focus(key, app: key.bundle, rule: rule)
     owner = controller
     firstKey = activation
-    if moved { controller.resetForWindowChange() }
+    if activation { activatedAt = now }
+    if moved && rule != .disabled { controller.resetForWindowChange() }
     guard rule != .disabled, let language = target ?? history.current,
       moved || activation || rebind || pending,
       !(controller.receiver.composer.delegate is SearchComposer),
@@ -149,7 +160,10 @@ final class WindowModes {
   }
 
   func externalMode(_ mode: String, from controller: InputController, client: IMKTextInput) {
-    guard !firstKey, !restoring, owner === controller,
+    // After the initial IMK notification burst, honor manual selection from
+    // the system menu even if no character has been entered in the window.
+    guard !firstKey || ProcessInfo.processInfo.systemUptime - activatedAt > 0.25,
+      !restoring, owner === controller,
       let active = history.active, active == resolve(client)
     else { return }
     remember(mode, from: controller)
