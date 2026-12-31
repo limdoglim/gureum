@@ -53,21 +53,54 @@ public class InputController: IMKInputController {
   private var transitions = LayoutTransitions()
   private let windowMenu = WindowModeMenu()
 
+  #if GUREUM_PREVIEW
+    // selectMode is asynchronous. Keep a local shortcut or window restoration
+    // until TIS catches up, unless a newer hardware shortcut supersedes it.
+    private var pendingSelection: (mode: String, generation: UInt64, until: TimeInterval)?
+
+    private func reconcileSelection(_ client: IMKTextInput & IMKUnicodeTextInput) {
+      guard !receiver.inputting, !(receiver.composer.delegate is SearchComposer),
+        let visible = PreviewCaps.shared.visibleMode
+      else { return }
+      let current = receiver.composer.inputMode
+      if let pending = pendingSelection, pending.mode == current, visible != current,
+        pending.generation == PreviewCaps.shared.generation,
+        ProcessInfo.processInfo.systemUptime < pending.until
+      {
+        return
+      }
+      pendingSelection = nil
+      guard current != visible else { return }
+      // Use the IMK mode-change path to finish any preedit exactly once.
+      // The system already selected this source. Never toggle or replay a key.
+      receiver.setValue(visible, forTag: kTextServiceInputModePropertyTag, client: client)
+      WindowModes.shared.remember(visible, from: self)
+    }
+  #endif
+
   func requestMode(_ mode: String, client: IMKTextInput) {
     WindowModes.shared.remember(mode, from: self)
     transitions.requested(mode, at: ProcessInfo.processInfo.systemUptime)
+    #if GUREUM_PREVIEW
+      pendingSelection = (
+        mode, PreviewCaps.shared.generation,
+        ProcessInfo.processInfo.systemUptime + LayoutTransitions.acknowledgementWindow
+      )
+    #endif
     client.selectMode(mode)
   }
 
   func resetForWindowChange() {
+    #if GUREUM_PREVIEW
+      pendingSelection = nil
+    #endif
     transitions.reset()
     lastFlags = []
   }
 
   private func resetTransitions() {
     WindowModes.shared.invalidate()
-    transitions.reset()
-    lastFlags = []
+    resetForWindowChange()
     InputMethodServer.shared.io?.rollback = nil
     InputMethodServer.shared.io?.capsLockDate = nil
   }
@@ -148,6 +181,9 @@ extension InputController {  // IMKServerInputHandleEvent
       guard let keyCode = KeyCode(rawValue: Int(event.keyCode)) else {
         return false
       }
+      #if GUREUM_PREVIEW
+        reconcileSelection(client)
+      #endif
 
       dlog(
         debugInputController,
@@ -254,6 +290,17 @@ extension InputController {  // IMKStateSetting
   //! @brief 자판 전환을 감지한다.
   public override func setValue(_ value: Any, forTag tag: Int, client sender: Any) {
     let client = asClient(sender)
+    #if GUREUM_PREVIEW
+      // A delayed report of the previous source must not commit the first
+      // jamo if TIS still agrees with the active Hangul composition.
+      if tag == kTextServiceInputModePropertyTag, let mode = value as? String,
+        mode != receiver.composer.inputMode, receiver.composer.delegate is HangulComposer,
+        !receiver.composer.composedString.isEmpty,
+        PreviewCaps.shared.visibleMode == receiver.composer.inputMode
+      {
+        return
+      }
+    #endif
     if tag == kTextServiceInputModePropertyTag, let mode = value as? String,
       !transitions.accepts(
         mode, current: receiver.composer.inputMode,

@@ -6,13 +6,14 @@ enum Installer {
   private static let fm = FileManager.default
   private static let bundleID = "org.youknowone.inputmethod.Gureum.preview"
   private static let name = "GureumPreview.app"
-  private static let version = "1.13.3-preview.5"
+  private static let version = "1.13.3-preview.6"
   private static let builds = [
     "1.13.3-preview.1": "113.3.1",
     "1.13.3-preview.2": "113.3.2",
     "1.13.3-preview.3": "113.3.3",
     "1.13.3-preview.4": "113.3.4",
-    version: "113.3.5",
+    "1.13.3-preview.5": "113.3.5",
+    version: "113.3.6",
   ]
 
   private struct Failure: LocalizedError {
@@ -66,7 +67,7 @@ enum Installer {
     else {
       throw Failure(
         currentOnly
-          ? "이 도우미와 함께 배포한 구름 미리보기 1.13.3-preview.5 앱을 선택하세요."
+          ? "이 도우미와 함께 배포한 구름 미리보기 1.13.3-preview.6 앱을 선택하세요."
           : "기존 항목이 지원되는 구름 미리보기인지 확인할 수 없어 교체를 중단했습니다.")
     }
     let check = Process()

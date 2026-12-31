@@ -59,7 +59,7 @@ private final class Editor {
   }
 }
 
-func windowCases(rounds: Int) {
+func windowCases(rounds: Int, syntheticIDs: Bool = false) {
   let app = NSApplication.shared
   _ = app.setActivationPolicy(.accessory)
   app.finishLaunching()
@@ -90,6 +90,14 @@ func windowCases(rounds: Int) {
         window.isReleasedWhenClosed = false
       }
       defer { for window in windows { window.close() } }
+      #if CANDIDATE_WINDOWS
+        func windowID(_ window: NSWindow) -> CGWindowID {
+          if syntheticIDs {
+            return CGWindowID(round * windows.count + windows.firstIndex { $0 === window }! + 1)
+          }
+          return CGWindowID(exactly: window.windowNumber) ?? 0
+        }
+      #endif
       let a = Editor(windows[0], app1), field = Editor(windows[0], app1, offset: 86)
       let b = Editor(windows[1], app1), c = Editor(windows[2], app2)
       var old: Editor?
@@ -105,7 +113,7 @@ func windowCases(rounds: Int) {
         editor.report(reported)
         #if CANDIDATE_WINDOWS
           WindowModes.shared.testWindow = unknown ? nil : FrontWindow(
-            bundle: editor.bundle, pid: getpid(), id: CGWindowID(editor.window.windowNumber))
+            bundle: editor.bundle, pid: getpid(), id: windowID(editor.window))
           WindowModes.shared.prepare(editor.im, client: editor.view, activation: true)
           if let old, old !== editor { WindowModes.shared.leave(old.im) }
         #endif
@@ -125,6 +133,11 @@ func windowCases(rounds: Int) {
       visit("return-ko", a, en, ko)
       visit("return-en", b, ko, en)
       visit("rule-new-ko", c, en, ko)
+      if round == 0 {
+        let ids = windows.map { $0.windowNumber }
+        print("window-ids", syntheticIDs ? "synthetic" : "native", "NSWindow", ids,
+              "distinct", Set(ids).count, separator: "\t")
+      }
       c.choose(en)
       visit("return-cross-app", a, en, ko)
       visit("rule-return-en", c, ko, en)
@@ -164,7 +177,7 @@ func windowCases(rounds: Int) {
           a.report(en)
           a.choose(ko)
           WindowModes.shared.testWindow = FrontWindow(
-            bundle: app1, pid: getpid(), id: CGWindowID(a.window.windowNumber))
+            bundle: app1, pid: getpid(), id: windowID(a.window))
           Thread.sleep(forTimeInterval: 0.17)
           precondition(a.typeAndCheck(ko))
           print("retry-check\tPASS\tmanual selection before window identification")

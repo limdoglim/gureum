@@ -14,7 +14,7 @@ struct LayoutTransitions {
   private var rightDown = false
   private var usedShift = false
   private var heldSwitch: KeyCode?
-  private let acknowledgementWindow: TimeInterval = 0.15
+  static let acknowledgementWindow: TimeInterval = 0.15
 
   mutating func reset() {
     requests.removeAll()
@@ -24,7 +24,7 @@ struct LayoutTransitions {
   }
 
   private mutating func expire(_ now: TimeInterval) {
-    requests.removeAll { now - $0.time >= acknowledgementWindow }
+    requests.removeAll { now - $0.time >= Self.acknowledgementWindow }
   }
 
   mutating func requested(_ mode: String, at now: TimeInterval) {

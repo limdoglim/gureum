@@ -10,7 +10,7 @@ minimum = sys.argv[4]
 base = "org.youknowone.inputmethod.Gureum"
 preview = base + ".preview"
 suite = "org.youknowone.Gureum"
-version = "1.13.3-preview.5"
+version = "1.13.3-preview.6"
 app = stage / "GureumPreview.app/Contents"
 resources = app / "Resources"
 source = stage / "sources"
@@ -49,7 +49,7 @@ info.update(
     CFBundleExecutable="GureumPreview", CFBundleIdentifier=preview,
     CFBundleName="Gureum Preview", CFBundleDisplayName="Gureum Preview",
     CFBundleIconFile="GureumPreview.icns", CFBundleDevelopmentRegion="ko",
-    CFBundleVersion="113.3.5", CFBundleShortVersionString=version.split("-")[0],
+    CFBundleVersion="113.3.6", CFBundleShortVersionString=version.split("-")[0],
     GureumPreviewVersion=version, LSUIElement=True,
     LSMinimumSystemVersion=minimum,
     InputMethodConnectionName="org.youknowone.inputmethod.Gureum.preview_Connection",

@@ -125,8 +125,16 @@ func checks() {
   word("rks"); press(.return,"\r");finish();finish()
   result("repeat-commit",view.string == "간" && !view.hasMarkedText())
 }
-if CommandLine.arguments.dropFirst().first == "--windows" {
-  windowCases(rounds: 20)
+#if GUREUM_PREVIEW
+if CommandLine.arguments.dropFirst().first == "--selection" {
+  let passed = selectionCases()
+  settings.removePersistentDomain(forName: suite)
+  exit(passed ? EXIT_SUCCESS : EXIT_FAILURE)
+}
+#endif
+if let mode = CommandLine.arguments.dropFirst().first,
+   mode == "--windows" || mode == "--windows-synthetic" {
+  windowCases(rounds: 20, syntheticIDs: mode == "--windows-synthetic")
   settings.removePersistentDomain(forName: suite)
   exit(0)
 }

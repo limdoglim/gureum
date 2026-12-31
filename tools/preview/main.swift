@@ -34,7 +34,7 @@ private final class PreviewDelegate: NSObject, NSApplicationDelegate, GureumAppl
     DistributedNotificationCenter.default().postNotificationName(
       Notification.Name("org.youknowone.Gureum.preview.Ready"), object: nonce,
       userInfo: [
-        "pid": ProcessInfo.processInfo.processIdentifier, "version": "1.13.3-preview.5",
+        "pid": ProcessInfo.processInfo.processIdentifier, "version": "1.13.3-preview.6",
         "directCaps": PreviewCaps.shared.directStatus(),
       ],
       deliverImmediately: true)
@@ -91,7 +91,7 @@ extension InputController {
     ).first(where: { app in
       guard let url = app.bundleURL, let bundle = Bundle(url: url) else { return false }
       return bundle.object(forInfoDictionaryKey: "CFBundleExecutable") as? String == "Gureum"
-        && bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String == "113.3.5"
+        && bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String == "113.3.6"
     }) {
       open.activate(options: [.activateAllWindows])
       DistributedNotificationCenter.default().postNotificationName(

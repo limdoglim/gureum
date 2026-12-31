@@ -28,8 +28,16 @@ final class PreviewCaps: NSObject {
     return direct.state
   }
 
-  private var selected: String? {
+  private(set) var generation: UInt64 = 0
+
+  var selected: String? {
     TISCopyCurrentKeyboardInputSource()?.takeRetainedValue().identifier
+  }
+
+  var visibleMode: String? {
+    guard !IsSecureEventInputEnabled(), let id = selected, id != Self.abc, handles(id)
+    else { return nil }
+    return id
   }
 
   private func source(_ layout: GureumInputSource) -> TISInputSource? {
@@ -174,6 +182,7 @@ final class PreviewCaps: NSObject {
     // even when the window was last used in English.
     let toEnglish = id == korean.identifier
     let target = toEnglish ? english : korean
+    generation &+= 1
     WindowModes.shared.beginShortcutEntry(window, mode: toEnglish ? .english : .korean)
     let status = TISSelectInputSource(target)
     capsProbe("select \(status) matched \(selected == target.identifier)")

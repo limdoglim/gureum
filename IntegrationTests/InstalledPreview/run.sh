@@ -7,7 +7,8 @@ case "${1:-}" in
   1) digest=f4d722a699e7d6c820b0b2cb3dfce859c09d2933a2ca9416c539319e880773dd ;;
   2) digest=467bcdd89c0bdb55556a08bbe3e88f46aff0a218f3dd140d100bf56cc93e85e9 ;;
   3) digest=0fce526eb9e12bf325eceb700b2228dd4b0a0840acc898a97772d15f7b39a751 ;;
-  4|5) digest=54ba2bc2b84bc0294bb2705413b9470a60c894da636e0e88e67d7510b204fe59 ;;
+  4) digest=54ba2bc2b84bc0294bb2705413b9470a60c894da636e0e88e67d7510b204fe59 ;;
+  6) digest=1f2def9d44bce64f6ed710a85f590a17206a3b0c8f21e558156334ebff3935a1 ;;
   *) exit 2 ;;
 esac
 export VERSION="$1"
@@ -24,13 +25,13 @@ package="$work/GureumPreview-$version"
 platform=$(uname -m)
 [[ $platform == x86_64 || $platform == arm64 ]]
 baseline="$1"
-if [[ $1 == 5 ]]; then baseline=4; fi
+if [[ $1 == 6 ]]; then baseline=5; fi
 previous="1.13.3-preview.$baseline"
 initial="$work/GureumPreview-$previous"
 export MACOSX_DEPLOYMENT_TARGET=14.0
 export FRAMEWORKS="$work/deps/Frameworks"
-if [[ $1 == 5 ]]; then
-  echo "Upgrade candidate: checked out preview.5 $GITHUB_SHA"
+if [[ $1 == 6 ]]; then
+  echo "Upgrade candidate: checked out preview.6 $GITHUB_SHA"
   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 fi
 if [[ $platform == arm64 ]]; then
@@ -39,12 +40,18 @@ if [[ $platform == arm64 ]]; then
   curl -fsSL --retry 2 --proto '=https' --proto-redir '=https' "$url" -o "$work/preview.zip"
   echo "$digest  $work/preview.zip" | shasum -a 256 -c -
   ditto -x -k "$work/preview.zip" "$work"
+  if [[ $1 == 6 ]]; then
+    codesign --verify --deep --strict -R='identifier "org.youknowone.Gureum.preview.setup"' "$work/Gureum.app"
+    mkdir "$initial"
+    ditto "$work/Gureum.app/Contents/Resources/GureumPreview.app" "$initial/GureumPreview.app"
+  fi
 else
   case "$baseline" in
     1) sha=c23cdefda280a99ba1f88389eff7fb7db2656d03 ;;
     2) sha=62fc19af24ca10b04da536cbfe670f289ac86ef1 ;;
     3) sha=6359e79ee0af82c3f3bff677960dfed72941fcc8 ;;
     4) sha=717affca3aa42530bd44ea9e5bee11c19692c403 ;;
+    5) sha=877cecfafb7c5b2e8dd5c44773076910c36db88a ;;
   esac
   echo "Test baseline: Intel build from $sha"
   git init -q "$work/revision"
@@ -52,12 +59,12 @@ else
   git -C "$work/revision" checkout --detach FETCH_HEAD
   test "$(git -C "$work/revision" rev-parse HEAD)" = "$sha"
 fi
-if [[ $platform == x86_64 || $1 == 5 ]]; then
+if [[ $platform == x86_64 || $1 == 6 ]]; then
   root="$work/revision/tools"
-  if [[ $1 == 5 ]]; then root="$PWD/tools"; fi
+  if [[ $1 == 6 ]]; then root="$PWD/tools"; fi
   bash "$root/compare/deps.sh" "$work/deps"
   bash "$root/distribution/hangul.sh" "$work/deps"
-  if [[ $platform == x86_64 && $1 == 5 ]]; then
+  if [[ $platform == x86_64 && $1 == 6 ]]; then
     bash "$work/revision/tools/preview/build.sh" "$work/deps" "$initial"
   fi
   bash "$root/preview/build.sh" "$work/deps" "$package"
@@ -70,7 +77,7 @@ verify_preview() {
   test "$(plutil -extract GureumPreviewVersion raw -o - "$1/Contents/Info.plist")" = "$2"
 }
 verify_preview "$initial/GureumPreview.app" "$previous"
-if [[ $1 == 5 ]]; then
+if [[ $1 == 6 ]]; then
   bash tools/setup/build.sh setup "$package/GureumPreview.app" "$package" "$work/deps/modules/cache"
   bundle="$package/Gureum.app"
   codesign --verify --strict --deep -R='identifier "org.youknowone.Gureum.preview.setup"' "$bundle"
@@ -114,7 +121,7 @@ if ! "$work/source" install "$work" || ! "$work/source" check "$work"; then
   "$package/build/GureumLiveCheck" --preview --dry-run || true
   exit 3
 fi
-if [[ $1 == 5 ]]; then
+if [[ $1 == 6 ]]; then
   bash "$src/Upgrade.sh" "$work" "$package"
   verify_preview "$app" "$version"
   "$work/source" check "$work"
@@ -129,7 +136,7 @@ if "$package/build/GureumLiveCheck" --preview --dry-run; then
 else
   echo "TextEdit unavailable"
 fi
-if [[ $1 == 3 || $1 == 4 || $1 == 5 ]]; then
+if [[ $1 == 3 || $1 == 4 || $1 == 6 ]]; then
   xcrun swiftc -swift-version 5 -parse-as-library "$src/SettingsCheck.swift" -o "$work/settingscheck"
   "$work/settingscheck" || status=5
 fi

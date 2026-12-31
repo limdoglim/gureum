@@ -2,7 +2,7 @@ import AppKit
 import Carbon
 
 enum Setup {
-  static let version = "1.13.3-preview.5"
+  static let version = "1.13.3-preview.6"
   static let suite = "org.youknowone.Gureum.preview"
   static let bundle = "org.youknowone.inputmethod.Gureum.preview"
   static let installed = FileManager.default.homeDirectoryForCurrentUser
@@ -129,7 +129,20 @@ enum Setup {
       Data(
         #"{"profiles":[{"selected":true,"simple_modifications":[{"from":{"key_code":"caps_lock"},"to":[{"key_code":"f19"}]}]}]}"#
           .utf8))
-    precondition(d.capsToF19 == true)
+    precondition(d.capsToF19 == true && !d.deviceSpecificCaps)
+    var deviceOnly = d
+    deviceOnly.readKarabiner(
+      Data(
+        #"""
+        {"profiles":[
+          {"selected":false,"simple_modifications":[{"from":{"key_code":"caps_lock"},"to":[{"key_code":"f19"}]}]},
+          {"selected":true,"devices":[{"simple_modifications":[{"from":{"key_code":"caps_lock"},"to":[{"key_code":"f19"}]}]}]}
+        ]}
+        """#.utf8))
+    precondition(deviceOnly.deviceSpecificCaps && deviceOnly.capsToF19 == nil)
+    deviceOnly.directEnabled = true
+    precondition(next(deviceOnly, caps: true, status: "listening") == .test)
+    precondition(next(deviceOnly, caps: false, status: "missing") == .test)
     d.previewEnabled = true
     d.readShortcuts([
       "60": ["enabled": true, "value": ["parameters": [65535, 80, 8_388_608] as [NSNumber]]]

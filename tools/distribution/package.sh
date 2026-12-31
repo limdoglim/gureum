@@ -8,7 +8,7 @@ fi
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$1
 out=$2
-version=1.13.3-preview.5
+version=1.13.3-preview.6
 name=GureumPreview-$version
 mkdir -p "$work" "$out"
 archive="$out/$name-arm64.zip"

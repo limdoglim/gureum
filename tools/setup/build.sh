@@ -24,7 +24,7 @@ with open(path, "wb") as f:
     plistlib.dump(dict(CFBundleName=title, CFBundleDisplayName=title, CFBundleExecutable=name,
                        CFBundleIdentifier="org.youknowone.Gureum.preview." + kind,
                        CFBundleDevelopmentRegion="ko", CFBundleIconFile="GureumPreview.icns",
-                       CFBundlePackageType="APPL", CFBundleVersion="113.3.5",
+                       CFBundlePackageType="APPL", CFBundleVersion="113.3.6",
                        CFBundleShortVersionString="1.13.3", LSMinimumSystemVersion="14.0",
                        NSHighResolutionCapable=True, NSPrincipalClass="NSApplication"), f)
 PY

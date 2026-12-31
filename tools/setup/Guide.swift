@@ -53,6 +53,7 @@ struct Guide: View {
   @GuideState private var typed = ""
   @GuideState private var passed = false
   @GuideState private var verifying = false
+  @GuideState private var startSpaceOnAppear = false
   @GuideState private var foreground = true
   @FocusState private var editing: Bool
   private let ruleNames = [
@@ -111,7 +112,7 @@ struct Guide: View {
           if verified || confirmedApp?.isEqual(app) != true { stale = !verified }
           if verified {
             if retry {
-              hint = "실행 중인 구름 미리보기 5를 확인했습니다. 다시 시작하지 않아도 됩니다."
+              hint = "실행 중인 구름 미리보기 6를 확인했습니다. 다시 시작하지 않아도 됩니다."
               error = ""
             }
             confirmedApp = app
@@ -127,12 +128,17 @@ struct Guide: View {
       error = issue.localizedDescription
     }
   }
-  private func go(_ next: Page) {
+  private func go(_ next: Page, startSpaceTest: Bool = false) {
     error = ""
     hint = ""
     armed = false
     typed = ""
     verifying = false
+    startSpaceOnAppear = startSpaceTest
+    if startSpaceTest {
+      caps = false
+      passed = false
+    }
     page = next
     refresh()
   }
@@ -309,7 +315,7 @@ struct Guide: View {
           Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 43, height: 43)
           VStack(alignment: .leading, spacing: 3) {
             Text("구름").font(.title2.bold())
-            Text("미리보기 5").font(.caption).foregroundStyle(.secondary)
+            Text("미리보기 6").font(.caption).foregroundStyle(.secondary)
           }
         }.padding(.bottom, 21)
         ForEach(Page.allCases) { p in
@@ -486,7 +492,7 @@ struct Guide: View {
       }
       VStack(alignment: .leading, spacing: 13) {
         row(
-          1, installed ? (stale ? "구름만 다시 시작하세요" : "구름 미리보기 5 설치됨") : "입력기 설치",
+          1, installed ? (stale ? "구름만 다시 시작하세요" : "구름 미리보기 6 설치됨") : "입력기 설치",
           stale
             ? "입력 중인 글자를 확정하세요. 구름 자판은 잠시 ABC로 바뀝니다. 다른 앱은 열린 채로 유지됩니다."
             : installed
@@ -547,6 +553,7 @@ struct Guide: View {
               }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: 245)
               Button("설정하기") { go(.keys) }
             }
+            remoteGuide
           }
         }
         Divider()
@@ -634,12 +641,17 @@ struct Guide: View {
           }
         }
       }
-      if d.capsToF19 == true || d.deviceSpecificCaps {
+      if d.capsToF19 == true {
         Label(
-          "Karabiner에 Caps Lock 규칙이 있습니다. 이 키의 매핑을 먼저 해제하세요.",
+          "Karabiner의 전체 기기에 Caps Lock → F19가 설정되어 있습니다. 직접 전환을 쓰려면 이 매핑을 해제하세요.",
           systemImage: "exclamationmark.triangle"
         )
         .foregroundStyle(.orange)
+      }
+      if d.deviceSpecificCaps {
+        Label(
+          "Karabiner에 기기별 Caps Lock 규칙이 저장되어 있습니다. 지금 쓰는 키보드에 적용되는지는 확인할 수 없습니다. 전환이 안 될 때만 Simple Modifications에서 해당 키보드를 확인하세요.",
+          systemImage: "info.circle")
       }
       Text("키보드 단축키 → 보조 키에서 쓸 키보드를 고르고 Caps Lock을 ‘동작 없음’으로 바꾸세요. 대문자 잠금도 꺼집니다.")
       Text("텍스트 입력 → 편집에 Caps Lock 전환이 보이면 꺼 주세요.")
@@ -660,6 +672,23 @@ struct Guide: View {
       }
     }.font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       .padding(.leading, 31)
+  }
+  @ViewBuilder private var remoteGuide: some View {
+    if ready && prefs.space {
+      HStack(spacing: 10) {
+        Label(
+          "Jump Desktop 등 원격 접속에서 Caps Lock이 안 되면 구름 쿼티를 선택하고 Shift + Space를 누르세요. ABC에서는 작동하지 않습니다.",
+          systemImage: "desktopcomputer"
+        ).font(.callout).foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 0)
+        Button("쿼티로 바꾸고 테스트") {
+          go(.test, startSpaceTest: true)
+        }
+        .accessibilityLabel("구름 쿼티로 바꾸고 Shift + Space 테스트 시작")
+        .accessibilityIdentifier("gureum.test.remote")
+      }
+    }
   }
   @ViewBuilder private var mapping: some View {
     let known = d.capsToF19 == true && !d.deviceSpecificCaps
@@ -697,6 +726,7 @@ struct Guide: View {
   private var keys: some View {
     VStack(alignment: .leading, spacing: 12) {
       heading("한영 전환", "재생 아이콘을 눌러 동작을 살펴보세요. 스위치를 바꾸면 바로 저장됩니다.")
+      remoteGuide
       PreviewScene(mode: demo == "legacy" ? "caps" : demo, enabled: demoEnabled)
       VStack(spacing: 11) {
         option(
@@ -831,6 +861,12 @@ struct Guide: View {
           .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         TextField("여기에 입력", text: $typed).textFieldStyle(.roundedBorder).font(.title2)
           .focused($editing).disabled(!ready)
+          .onAppear {
+            guard startSpaceOnAppear else { return }
+            startSpaceOnAppear = false
+            guard ready, prefs.space, !caps, NSApp.isActive else { return }
+            resetTest()
+          }
           .onChange(of: typed) { _, value in
             guard armed && value.last == " " else { return }
             refresh()
