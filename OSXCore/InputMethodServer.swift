@@ -144,7 +144,12 @@ public class InputMethodServer {
     candidates = IMKCandidates(server: server, panelType: kIMKSingleColumnScrollingCandidatePanel)
     // candidates.setSelectionKeysKeylayout(TISInputSource.currentKeyboardLayout())
 
-    io = IOKitty()
+    #if GUREUM_PREVIEW
+      // Preview does not offer Caps Lock switching or need raw keyboard access.
+      io = nil
+    #else
+      io = IOKitty()
+    #endif
     dlog(debugInputServer, "\t%@", description)
   }
 

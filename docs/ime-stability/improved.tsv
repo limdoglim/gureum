@@ -1,0 +1,26 @@
+check	shift-return-flags	1
+check	shift-return-text	1
+check	caret-utf16	1
+check	middle-commit	1
+check	selection-preserved	1
+check	nil-delete	1
+check	jamo-delete	1
+check	unmark-late-commit	1
+check	repeat-held	1
+check	stale-ack	1
+check	shift-space-protection	1
+check	right-command-inverted	1
+check	unrelated-modifier	1
+check	dedicated-f18	1
+check	continuous-hangul	1
+check	repeat-commit	1
+run	0	ko-en	1000	1000	0	0	0	0	0	253	328
+run	0	en-ko	1000	1000	0	0	0	0	0	222	296
+run	5	ko-en	1000	1000	0	0	0	0	0	6135	6178
+run	5	en-ko	1000	1000	0	0	0	0	0	6148	6182
+run	10	ko-en	1000	1000	0	0	0	0	0	12331	12402
+run	10	en-ko	1000	1000	0	0	0	0	0	12412	12434
+run	20	ko-en	1000	1000	0	0	0	0	0	24768	29810
+run	20	en-ko	1000	1000	0	0	0	0	0	26786	29838
+run	50	ko-en	1000	1000	0	0	0	0	0	55007	60011
+run	50	en-ko	1000	1000	0	0	0	0	0	54628	55021
