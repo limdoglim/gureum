@@ -70,7 +70,10 @@ struct Client {
   }
 
   static func perform(_ w: NSWindow, _ sequence: String, _ action: String, _ attempts: Int) {
-    guard attempts > 0 else { exit(9) }
+    guard attempts > 0 else {
+      print("window not ready", NSApp.isActive, w.isKeyWindow, w.firstResponder === w.contentView)
+      exit(9)
+    }
     guard isReady(w) else {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
         perform(w, sequence, action, attempts - 1)
@@ -83,7 +86,7 @@ struct Client {
       let list = TISInputSource.sources(
         withProperties: [kTISPropertyInputSourceID as String: id + ".qwerty"] as NSDictionary,
         includeAllInstalled: false)
-      guard let source = list?.first else { exit(5) }
+      guard let source = list?.first else { print("no enabled source"); exit(5) }
       let status = TISSelectInputSource(source)
       print("initial selection", status)
       fflush(stdout)

@@ -48,6 +48,18 @@ trap finish EXIT
 mv "$package/GureumPreview.app" "$app"
 codesign --verify --deep --strict "$app"
 "$app/Contents/MacOS/GureumPreview" --self-test
-"$work/source" install "$work"
-"$package/build/GureumLiveCheck" --preview --dry-run || echo "TextEdit preflight is advisory"
-python3 -u "$src/run.py" "$work" "$1"
+if ! "$work/source" install "$work"; then
+  "$package/build/GureumLiveCheck" --preview --dry-run || true
+  exit 3
+fi
+status=0
+python3 -u "$src/run.py" "$work" "$1" || status=$?
+touch "$work/done"
+sleep 1
+"$work/source" select "$work"
+if "$package/build/GureumLiveCheck" --preview --dry-run; then
+  "$package/build/GureumLiveCheck" --preview --live --trials 3 || { echo "TextEdit live check incomplete"; status=4; }
+else
+  echo "TextEdit unavailable"
+fi
+exit "$status"
