@@ -1,43 +1,48 @@
-name: CI
+name: Compare Hangul Backspace on macOS
 on:
   push:
-  pull_request:
-  merge_group:
+    branches: [ci/verify-hangul-backspace]
+permissions:
+  contents: read
 jobs:
-  shellcheck:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Run ShellCheck
-        uses: ludeeus/action-shellcheck@master
-        with:
-          check_together: 'yes'
-          scandir: 'tools'
-  swift-format:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-      - run: swift format lint --strict --recursive OSXCore OSX GureumTests Preferences OSXTestApp
-  build-and-test:
-    runs-on: macos-latest
+  compare:
+    name: ${{ matrix.version }} / OSX tests
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: Before
+            revision: be499a4574cbebc7a51d4590a5a83d86ed1a7d11
+          - version: After
+            revision: 74fb51cc152b6d76806f89e6a14ceea417717292
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          ref: ${{ matrix.revision }}
           submodules: recursive
-      - uses: sersoft-gmbh/xcodebuild-action@v4
-        with:
-          project: Gureum.xcodeproj
-          scheme: OSX
-          sdk: macosx
-          destination: platform=macOS
-          action: build test
-          output-formatter: xcpretty --color
-      #- uses: sersoft-gmbh/xcodebuild-action@v4
-      #  with:
-      #    workspace: Gureum.xcworkspace
-      #    scheme: App
-      #    sdk: iphonesimulator
-      #    destination: platform=iOS Simulator,OS=11.3,name=iPhone X
-      #    action: build test
-      #    output-formatter: xcpretty --color
+          persist-credentials: false
+      - name: Verify source and environment
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ matrix.revision }}"
+          git log -1 --format='%H %s'
+          shasum -a 256 GureumTests/GureumTests.swift
+          sw_vers
+          uname -m
+          xcodebuild -version
+      - name: Build and run the OSX suite
+        run: |
+          result=0
+          log="$RUNNER_TEMP/GureumTests.log"
+          xcodebuild -project Gureum.xcodeproj -scheme OSX -sdk macosx \
+            -destination 'platform=macOS' build test > "$log" 2>&1 || result=$?
+          grep -E 'testHanDelete|error:|Executed [0-9]+ tests|\*\* (BUILD|TEST)' "$log" || true
+          if [ "$result" -ne 0 ]; then
+            tail -45 "$log"
+          fi
+          grep -q 'testHanDeleteWithoutCharacters' "$log"
+          exit "$result"
+      - name: Swift formatting
+        if: always()
+        run: swift format lint --strict --recursive OSXCore OSX GureumTests Preferences OSXTestApp
