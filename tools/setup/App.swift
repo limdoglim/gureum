@@ -49,7 +49,7 @@ private final class SetupDelegate: NSObject, NSApplicationDelegate {
     NSApp.mainMenu = main
     let host = NSHostingController(rootView: Guide(section: section, target: target))
     let win = NSWindow(contentViewController: host)
-    win.title = installer ? "구름 설정 도우미" : "구름 환경설정"
+    win.title = installer ? "구름 미리보기" : "구름 환경설정"
     win.styleMask = [.titled, .closable, .miniaturizable, .resizable]
     win.isReleasedWhenClosed = false
     win.setContentSize(NSSize(width: 805, height: 655))

@@ -14,6 +14,11 @@ struct Diagnostics {
   var deviceSpecificCaps = false
   var perDocument: Bool?
   var previewEnabled = false
+  var directEnabled = false
+  var switchEnabled: Bool { directEnabled || previewEnabled }
+  func capsReady(status: String) -> Bool {
+    directEnabled ? status == "listening" : previewEnabled && previousF19 != true
+  }
   var running = false
   var installedVersion: String?
 
@@ -60,7 +65,8 @@ struct Diagnostics {
     let props = hit?["AppleGlobalTextInputProperties"] as? DictionaryValue
     result.perDocument = (props?["TextInputGlobalPropertyPerContextInput"] as? NSNumber)?.boolValue
     let suite = defaults.persistentDomain(forName: "org.youknowone.Gureum.preview")
-    result.previewEnabled = (suite?["PreviewCapsF19"] as? NSNumber)?.boolValue ?? false
+    result.directEnabled = (suite?["PreviewDirectCaps"] as? NSNumber)?.boolValue ?? false
+    result.previewEnabled = !result.directEnabled && (suite?["PreviewCapsF19"] as? Bool ?? false)
 
     result.running = !NSRunningApplication.runningApplications(withBundleIdentifier: preview)
       .isEmpty

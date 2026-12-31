@@ -69,7 +69,7 @@ private struct ScenePlayer: View {
     }
     if !enabled && mode != "protection" { return "이 키로 구름이 한영을 바꾸지 않아요" }
     switch mode {
-    case "caps": return "Caps Lock이 F19를 보내면 ABC에서 두벌식으로"
+    case "caps": return "Caps Lock을 누르면 ABC에서 두벌식으로"
     case "escape": return "Esc를 눌러 영문으로 돌아가요"
     case "protection":
       return enabled ? "대문자 뒤 Shift를 떼지 않아도 공백이 들어가요" : "Shift를 누른 채 공백을 누르면 한글로 바뀌어요"

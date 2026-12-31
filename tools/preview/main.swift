@@ -33,7 +33,10 @@ private final class PreviewDelegate: NSObject, NSApplicationDelegate, GureumAppl
     guard let nonce = note.object as? String, UUID(uuidString: nonce) != nil else { return }
     DistributedNotificationCenter.default().postNotificationName(
       Notification.Name("org.youknowone.Gureum.preview.Ready"), object: nonce,
-      userInfo: ["pid": ProcessInfo.processInfo.processIdentifier, "version": "1.13.3-preview.4"],
+      userInfo: [
+        "pid": ProcessInfo.processInfo.processIdentifier, "version": "1.13.3-preview.5",
+        "directCaps": PreviewCaps.shared.directStatus(),
+      ],
       deliverImmediately: true)
   }
 
@@ -81,6 +84,21 @@ extension InputController {
   }
 
   private func showPreferences(_ page: String, target: String = "") {
+    // Reuse the new integrated window if it is already open. An old
+    // downloaded assistant cannot take over the new settings menu.
+    if let open = NSRunningApplication.runningApplications(
+      withBundleIdentifier: "org.youknowone.Gureum.preview.setup"
+    ).first(where: { app in
+      guard let url = app.bundleURL, let bundle = Bundle(url: url) else { return false }
+      return bundle.object(forInfoDictionaryKey: "CFBundleExecutable") as? String == "Gureum"
+        && bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String == "113.3.5"
+    }) {
+      open.activate(options: [.activateAllWindows])
+      DistributedNotificationCenter.default().postNotificationName(
+        Notification.Name("org.youknowone.Gureum.preview.Navigate"),
+        object: page == "apps" ? "apps/" + target : page, userInfo: nil, deliverImmediately: true)
+      return
+    }
     let url = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/GureumSettings.app")
     let config = NSWorkspace.OpenConfiguration()
     config.arguments = [page, target]
@@ -106,6 +124,7 @@ extension InputController {
 // starting an IMK server, installing input sources or posting keyboard events.
 if CommandLine.arguments.dropFirst().elementsEqual(["--self-test"]) {
   let id = "org.youknowone.inputmethod.Gureum.preview"
+  CapsEdges<Int>.selfTest()
   let testSuite = "org.gureum.probe." + UUID().uuidString
   Configuration.shared = Configuration(suiteName: testSuite)!
   let composer = HangulComposer(type: .han2)

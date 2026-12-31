@@ -2,7 +2,7 @@ import AppKit
 import Carbon
 
 enum Setup {
-  static let version = "1.13.3-preview.4"
+  static let version = "1.13.3-preview.5"
   static let suite = "org.youknowone.Gureum.preview"
   static let bundle = "org.youknowone.inputmethod.Gureum.preview"
   static let installed = FileManager.default.homeDirectoryForCurrentUser
@@ -16,10 +16,10 @@ enum Setup {
     var icon: String { ["arrow.down.app", "keyboard", "capslock", "text.cursor"][rawValue] }
   }
 
-  static func next(_ d: Diagnostics, caps: Bool) -> Step {
+  static func next(_ d: Diagnostics, caps: Bool, status: String = "off") -> Step {
     guard d.installedVersion == version else { return .install }
     guard d.han2, d.qwerty else { return .layouts }
-    if caps && (!d.previewEnabled || d.previousF19 == true || d.capsToF19 != true) {
+    if caps && (!d.capsReady(status: status) || (!d.directEnabled && d.capsToF19 != true)) {
       return .switcher
     }
     return .test
@@ -47,11 +47,42 @@ enum Setup {
     guard let prefs = UserDefaults(suiteName: suite) else {
       throw SetupError("구름 설정을 열 수 없습니다.")
     }
+    if enabled {
+      prefs.set(false, forKey: "PreviewDirectCaps")
+      prefs.removeObject(forKey: "DirectCapsRequest")
+    }
     prefs.set(enabled, forKey: "PreviewCapsF19")
     guard prefs.synchronize() else { throw SetupError("설정을 저장하지 못했습니다. 다시 확인하세요.") }
     DistributedNotificationCenter.default().postNotificationName(
       Notification.Name("org.youknowone.Gureum.preview.CapsChanged"), object: nil,
       userInfo: nil, deliverImmediately: true)
+  }
+
+  static func setDirect(_ enabled: Bool) throws {
+    let d = Diagnostics.read()
+    guard !enabled || (d.installedVersion == version && d.han2 && d.qwerty && d.running) else {
+      throw SetupError("먼저 구름을 실행하고 두 자판을 등록하세요.")
+    }
+    guard let prefs = UserDefaults(suiteName: suite) else {
+      throw SetupError("구름 설정을 열 수 없습니다.")
+    }
+    // The installed input method, never the downloader, needs permission.
+    let token = enabled ? UUID().uuidString : nil
+    if enabled { prefs.set(false, forKey: "PreviewCapsF19") }
+    prefs.set(token, forKey: "DirectCapsRequest")
+    prefs.set(enabled, forKey: "PreviewDirectCaps")
+    guard prefs.synchronize() else { throw SetupError("설정을 저장하지 못했습니다. 다시 확인하세요.") }
+    DistributedNotificationCenter.default().postNotificationName(
+      Notification.Name(suite + ".CapsChanged"), object: token,
+      userInfo: nil, deliverImmediately: true)
+  }
+
+  static func openInputMonitoring() {
+    if !NSWorkspace.shared.open(
+      URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
+    {
+      NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
+    }
   }
 
   // Use only macOS registration APIs. Approval and any Apple-owned dialogs stay with the user.
@@ -108,6 +139,14 @@ enum Setup {
       "60": ["enabled": false, "value": ["parameters": [65535, 80, 8_388_608] as [NSNumber]]]
     ])
     precondition(d.previousF19 == false && next(d, caps: true) == .test)
+    d.directEnabled = true
+    d.previousF19 = true
+    d.capsToF19 = nil
+    d.previewEnabled = false
+    for status in ["off", "permission", "failed", "missing"] {
+      precondition(next(d, caps: true, status: status) == .switcher)
+    }
+    precondition(next(d, caps: true, status: "listening") == .test)
     precondition(!exercise("gks ", selected: bundle + ".han2", armed: true))
     precondition(!exercise("한 ", selected: "com.apple.keylayout.ABC", armed: true))
     precondition(!exercise("한 ", selected: bundle + ".han2", armed: false))

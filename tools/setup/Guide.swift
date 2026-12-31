@@ -44,6 +44,9 @@ struct Guide: View {
   @GuideState private var retry = UserDefaults.standard.bool(forKey: "RestartPending")
   @GuideState private var confirmedApp: NSRunningApplication?
   @GuideState private var installDialog = false
+  @GuideState private var directDialog = false
+  @GuideState private var directStatus = "off"
+  @GuideState private var legacyExpanded = false
   @GuideState private var caps: Bool
   @GuideState private var demo = "caps"
   @GuideState private var armed = false
@@ -64,14 +67,16 @@ struct Guide: View {
       initialValue: section == "apps"
         ? .apps : section == "keys" ? .keys : section == "test" ? .test : .guide)
     _appID = State(initialValue: target)
-    _caps = State(initialValue: snapshot.previewEnabled || snapshot.capsToF19 == true)
+    _caps = State(initialValue: snapshot.switchEnabled || snapshot.capsToF19 == true)
+    _legacyExpanded = State(initialValue: snapshot.previewEnabled)
   }
 
   private var ready: Bool { d.installedVersion == Setup.version && d.han2 && d.qwerty && !stale }
   private var keyboardReady: Bool {
     ready
       && ((!caps && prefs.space)
-        || (caps && d.previewEnabled && d.previousF19 != true && (d.capsToF19 == true || passed)))
+        || (caps && d.capsReady(status: directStatus)
+          && (d.directEnabled || d.capsToF19 == true || passed)))
   }
   private var selected: String {
     switch d.selected {
@@ -84,22 +89,34 @@ struct Guide: View {
   private func refresh() {
     d = Diagnostics.read()
     prefs.reload()
-    guard !busy, !probing, bundled, d.installedVersion == Setup.version else { return }
+    guard !busy, !probing, bundled || d.directEnabled, d.installedVersion == Setup.version else {
+      return
+    }
     do {
       guard let app = try Restart.capture() else {
         confirmedApp = nil
+        directStatus = "off"
         stale = retry
         return
       }
-      if let confirmedApp, confirmedApp.isEqual(app), !confirmedApp.isTerminated { return }
+      if !d.directEnabled, let confirmedApp, confirmedApp.isEqual(app), !confirmedApp.isTerminated {
+        return
+      }
       probing = true
       Task { @MainActor in
-        let verified = await Restart.confirm(app)
+        var status = "off"
+        let verified = await Restart.confirm(app, directStatus: { status = $0 })
         if !busy && !app.isTerminated {
-          stale = !verified
+          directStatus = status
+          if verified || confirmedApp?.isEqual(app) != true { stale = !verified }
           if verified {
+            if retry {
+              hint = "실행 중인 구름 미리보기 5를 확인했습니다. 다시 시작하지 않아도 됩니다."
+              error = ""
+            }
             confirmedApp = app
             retry = false
+            UserDefaults.standard.removeObject(forKey: "UpdatedWhileRunning")
             UserDefaults.standard.removeObject(forKey: "RestartPending")
           }
         }
@@ -119,11 +136,64 @@ struct Guide: View {
     page = next
     refresh()
   }
-  private func enableCaps(_ on: Bool) {
+  private func startEngine(enableDirect: Bool = false) {
+    guard !busy else { return }
+    busy = true
+    error = ""
+    hint = ""
+    Task { @MainActor in
+      defer {
+        busy = false
+        refresh()
+      }
+      do {
+        try Installer.validate(Setup.installed)
+        let process: NSRunningApplication
+        if let current = try Restart.capture() {
+          process = current
+        } else {
+          let config = NSWorkspace.OpenConfiguration()
+          config.activates = false
+          config.addsToRecentItems = false
+          config.allowsRunningApplicationSubstitution = false
+          process = try await NSWorkspace.shared.openApplication(
+            at: Setup.installed, configuration: config)
+        }
+        var live = false
+        for _ in 0..<5 {
+          if await Restart.confirm(process) {
+            live = true
+            break
+          }
+          if process.isTerminated { break }
+        }
+        guard live else { throw SetupError("구름 실행을 확인하지 못했습니다. 설정 도우미에서 다시 확인하세요.") }
+        confirmedApp = process
+        if enableDirect {
+          try Setup.setDirect(true)
+          directStatus = "checking"
+          caps = true
+          passed = false
+          legacyExpanded = false
+        } else {
+          hint = "구름이 실행 중입니다. 이 창을 닫아도 한영 전환을 사용할 수 있습니다."
+        }
+      } catch let issue { error = issue.localizedDescription }
+    }
+  }
+  private func enableCaps(_ on: Bool, legacy: Bool = false) {
     error = ""
     hint = ""
     do {
-      try Setup.setF19(on)
+      if legacy {
+        try Setup.setF19(on)
+      } else if on {
+        directDialog = true
+        return
+      } else {
+        try Setup.setDirect(false)
+      }
+      directStatus = "off"
       caps = on
       passed = false
       refresh()
@@ -147,16 +217,14 @@ struct Guide: View {
       do {
         let old = try Restart.capture()
         if !resume {
-          if old != nil { selection = try await Restart.pauseInput() }
+          if let old { selection = try await Restart.pauseInput(previous: old) }
           backup = try Installer.install(source: Setup.payload, destination: Setup.installed)
           installed = true
         }
         if old != nil || resume {
           UserDefaults.standard.set(true, forKey: "RestartPending")
-          let movedBeforeUpdate =
-            old?.bundleURL?.standardizedFileURL.path != Setup.installed.standardizedFileURL.path
           _ = try await Restart.apply(
-            previous: old, backup: resume || movedBeforeUpdate ? nil : backup, paused: selection)
+            previous: old, backup: resume ? nil : backup, paused: selection)
           hint = "새 구름이 응답했습니다. 로그아웃 없이 바로 사용할 수 있습니다."
         } else {
           let now = Diagnostics.read()
@@ -241,7 +309,7 @@ struct Guide: View {
           Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 43, height: 43)
           VStack(alignment: .leading, spacing: 3) {
             Text("구름").font(.title2.bold())
-            Text("미리보기 4").font(.caption).foregroundStyle(.secondary)
+            Text("미리보기 5").font(.caption).foregroundStyle(.secondary)
           }
         }.padding(.bottom, 21)
         ForEach(Page.allCases) { p in
@@ -276,7 +344,7 @@ struct Guide: View {
           }
           .help("설정 다시 확인").accessibilityLabel("설정 다시 확인").buttonStyle(.plain)
         }.padding(.top, 8).padding(.horizontal, 6)
-        Text("1.13.3-preview.4").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+        Text(Setup.version).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
           .padding(6)
       }.padding(17).frame(width: 185).background(.primary.opacity(0.028))
       Divider()
@@ -338,6 +406,14 @@ struct Guide: View {
           : "입력 중인 글자를 먼저 확정하세요. 실행 중인 구름 미리보기만 다시 시작합니다. 구름 자판은 잠시 ABC로 바꾼 뒤 원래 자판으로 복원합니다. 앱별 설정은 유지되고 창별 기억은 초기화됩니다."
       )
     }
+    .alert("Caps Lock을 한영 전환 전용으로 쓸까요?", isPresented: $directDialog) {
+      Button("취소", role: .cancel) {}
+      Button("직접 전환 켜기") { startEngine(enableDirect: true) }
+    } message: {
+      Text(
+        "구름 미리보기에 입력 모니터링 권한이 필요합니다. 구름은 Caps Lock을 누르고 뗀 신호만 받습니다. 이 기능을 켜면 구름의 F19 전환은 꺼집니다. 기존 키 매핑을 해제하고 macOS 보조 키에서 Caps Lock을 ‘동작 없음’으로 설정하세요. 이 키의 대문자 잠금도 꺼집니다."
+      )
+    }
     .onAppear { refresh() }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification))
     { _ in
@@ -352,7 +428,7 @@ struct Guide: View {
       verifying = false
     }
     .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
-      if foreground && (page == .guide || page == .test) { refresh() }
+      if foreground && (page == .guide || page == .test || page == .keys) { refresh() }
     }
     .onReceive(
       DistributedNotificationCenter.default().publisher(
@@ -410,11 +486,12 @@ struct Guide: View {
       }
       VStack(alignment: .leading, spacing: 13) {
         row(
-          1, installed ? (stale ? "구름만 다시 시작하세요" : "구름 미리보기 4 설치됨") : "입력기 설치",
+          1, installed ? (stale ? "구름만 다시 시작하세요" : "구름 미리보기 5 설치됨") : "입력기 설치",
           stale
             ? "입력 중인 글자를 확정하세요. 구름 자판은 잠시 ABC로 바뀝니다. 다른 앱은 열린 채로 유지됩니다."
             : installed
-              ? "사용자 계정에 설치되어 있습니다."
+              ? (d.running
+                ? "구름이 실행 중입니다. 이 창을 닫아도 계속 사용할 수 있습니다." : "구름을 실행하면 ABC에서도 한글로 전환할 수 있습니다.")
               : d.installedVersion.map { "\($0) 버전을 백업합니다. 실행 중인 구름만 다시 시작합니다." }
                 ?? "이 Mac의 현재 사용자만 사용할 수 있습니다.", installed && !stale
         ) {
@@ -429,7 +506,9 @@ struct Guide: View {
             Button(d.installedVersion == nil ? "설치하기" : "백업 후 업데이트") { installDialog = true }
               .buttonStyle(.borderedProminent)
           } else if !installed {
-            Text("배포 ZIP을 풀고 구름 설정 도우미를 여세요.").foregroundStyle(.secondary)
+            Text("새 ZIP에서 Gureum.app을 여세요.").foregroundStyle(.secondary)
+          } else if installed && !d.running && d.han2 && d.qwerty {
+            Button("구름 실행") { startEngine() }.buttonStyle(.borderedProminent)
           }
           if let backup {
             Button("백업 보기") { NSWorkspace.shared.activateFileViewerSelecting([backup]) }
@@ -452,9 +531,12 @@ struct Guide: View {
         Divider()
         row(
           3, "한영 전환 방법",
-          d.previousF19 == true && caps
-            ? "macOS의 F19 단축키를 먼저 해제해야 합니다."
-            : (caps ? "Caps Lock → F19로 ABC에서도 한글을 시작합니다." : "구름 자판에서 Shift + Space를 사용합니다."),
+          caps
+            ? (d.directEnabled
+              ? directMessage
+              : (d.previewEnabled
+                ? "기존 F19 단축키로 한영을 전환합니다." : "Caps Lock을 직접 감지해 ABC에서도 한글로 전환합니다."))
+            : "구름 자판에서 Shift + Space를 사용합니다.",
           keyboardReady
         ) {
           if ready {
@@ -472,7 +554,7 @@ struct Guide: View {
           if ready { Button("입력 테스트 열기") { go(.test) }.buttonStyle(.borderedProminent) }
         }
       }.panel()
-      Label("이 도우미에는 손쉬운 사용이나 화면 기록 권한이 필요하지 않습니다.", systemImage: "lock.shield")
+      Label("Caps Lock 직접 전환을 켤 때만 입력 모니터링 권한이 필요합니다.", systemImage: "lock.shield")
         .font(.callout).foregroundStyle(.secondary)
     }
   }
@@ -502,7 +584,13 @@ struct Guide: View {
           get: { enabled },
           set: { value in
             demo = key
-            if key == "caps" { enableCaps(value) } else { prefs.set(key, value) }
+            if key == "caps" {
+              enableCaps(value)
+            } else if key == "legacy" {
+              enableCaps(value, legacy: true)
+            } else {
+              prefs.set(key, value)
+            }
           })
       ).labelsHidden().toggleStyle(.switch).disabled(!ready || locked)
     }
@@ -514,8 +602,64 @@ struct Guide: View {
     case "protection": prefs.protection && prefs.space
     case "f18": prefs.f18
     case "escape": prefs.escape
-    default: d.previewEnabled
+    case "legacy": d.previewEnabled
+    default: d.directEnabled
     }
+  }
+  private var directMessage: String {
+    if !d.running { return "구름을 실행하면 Caps Lock을 감지합니다." }
+    switch directStatus {
+    case "listening": return "키보드 연결됨 · 짧게 눌러 첫 글자를 확인하세요."
+    case "permission": return "입력 모니터링에서 ‘구름 미리보기’를 허용하세요."
+    case "missing": return "연결된 키보드를 찾지 못했습니다. 키보드 연결을 확인하세요."
+    case "failed": return "키보드에 연결할 수 없습니다. 입력 모니터링 권한과 키보드 연결을 확인하세요."
+    default: return "구름 입력기의 응답을 확인하고 있습니다."
+    }
+  }
+  private var directGuide: some View {
+    VStack(alignment: .leading, spacing: 7) {
+      if d.directEnabled {
+        Label(
+          directMessage,
+          systemImage: directStatus == "listening" ? "checkmark.circle.fill" : "info.circle"
+        )
+        .foregroundStyle(directStatus == "listening" ? Color.green : Color.orange)
+        if !d.running {
+          Button("구름 실행") { startEngine(enableDirect: true) }
+        } else if ["permission", "failed"].contains(directStatus) {
+          HStack {
+            Button("입력 모니터링 열기") { Setup.openInputMonitoring() }
+            Button("구름 위치 보기") { NSWorkspace.shared.activateFileViewerSelecting([Setup.installed]) }
+            Button("다시 확인") { startEngine(enableDirect: true) }
+          }
+        }
+      }
+      if d.capsToF19 == true || d.deviceSpecificCaps {
+        Label(
+          "Karabiner에 Caps Lock 규칙이 있습니다. 이 키의 매핑을 먼저 해제하세요.",
+          systemImage: "exclamationmark.triangle"
+        )
+        .foregroundStyle(.orange)
+      }
+      Text("키보드 단축키 → 보조 키에서 쓸 키보드를 고르고 Caps Lock을 ‘동작 없음’으로 바꾸세요. 대문자 잠금도 꺼집니다.")
+      Text("텍스트 입력 → 편집에 Caps Lock 전환이 보이면 꺼 주세요.")
+      HStack {
+        Button("키보드 설정 열기") { Setup.openKeyboard() }
+        if d.capsToF19 == true || d.deviceSpecificCaps,
+          let url = NSWorkspace.shared.urlForApplication(
+            withBundleIdentifier: "org.pqrs.Karabiner-Elements.Settings")
+        {
+          Button("Karabiner 열기") { NSWorkspace.shared.open(url) }
+        }
+        if d.directEnabled && directStatus == "listening" {
+          Button("첫 글자 확인") {
+            caps = true
+            go(.test)
+          }.buttonStyle(.borderedProminent)
+        }
+      }
+    }.font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      .padding(.leading, 31)
   }
   @ViewBuilder private var mapping: some View {
     let known = d.capsToF19 == true && !d.deviceSpecificCaps
@@ -553,12 +697,20 @@ struct Guide: View {
   private var keys: some View {
     VStack(alignment: .leading, spacing: 12) {
       heading("한영 전환", "재생 아이콘을 눌러 동작을 살펴보세요. 스위치를 바꾸면 바로 저장됩니다.")
-      PreviewScene(mode: demo, enabled: demoEnabled)
+      PreviewScene(mode: demo == "legacy" ? "caps" : demo, enabled: demoEnabled)
       VStack(spacing: 11) {
         option(
-          "caps", "Caps Lock으로 전환", "F19로 연결하면 ABC에서 곧바로 구름 두벌식으로 들어갑니다.",
-          d.previewEnabled, locked: d.previousF19 == true && !d.previewEnabled)
-        if demo == "caps" { mapping }
+          "caps", "Caps Lock 직접 전환", "키를 누르는 순간 ABC에서 두벌식으로, 구름에서는 한글과 영문 사이를 전환합니다.",
+          d.directEnabled)
+        if demo == "caps" || d.directEnabled { directGuide }
+        Divider()
+        DisclosureGroup("기존 F19 방식", isExpanded: $legacyExpanded) {
+          option(
+            "legacy", "F19로 전환", "기존 매핑을 사용할 때만 켜세요. 직접 전환과 동시에 쓸 수 없습니다.",
+            d.previewEnabled,
+            locked: d.directEnabled || (d.previousF19 == true && !d.previewEnabled))
+          if !d.directEnabled { mapping }
+        }
         Divider()
         option(
           "space", "Shift + Space",
@@ -695,12 +847,15 @@ struct Guide: View {
             .buttonStyle(.borderedProminent)
             .disabled(
               !ready || verifying
-                || (caps ? !d.abc || !d.previewEnabled || d.previousF19 == true : !prefs.space))
+                || (caps ? !d.abc || !d.capsReady(status: directStatus) : !prefs.space))
           Button("전환 설정") { go(.keys) }
           if armed { Text("지금 입력하세요").foregroundStyle(.secondary) }
         }
         if caps && !d.abc { Text("ABC가 등록되어 있어야 합니다.").foregroundStyle(.secondary) }
-        if caps && !d.previewEnabled {
+        if caps && d.directEnabled && !d.capsReady(status: directStatus) {
+          Text(directMessage).foregroundStyle(.secondary)
+        }
+        if caps && !d.switchEnabled {
           Text("먼저 ‘한영 전환’에서 Caps Lock을 켜세요.").foregroundStyle(.secondary)
         }
       }.panel()

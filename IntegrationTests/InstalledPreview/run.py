@@ -11,7 +11,7 @@ if (os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
     raise SystemExit("hosted Mac required")
 root = Path(sys.argv[1]).resolve()
 version = sys.argv[2]
-if (version not in ("1", "2", "3", "4") or version != os.environ.get("VERSION")
+if (version not in ("1", "2", "3", "4", "5") or version != os.environ.get("VERSION")
         or root.parent != Path("/tmp").resolve() or not root.name.startswith("gureum-installed.")):
     raise SystemExit("wrong preview or temporary test root")
 editor, chat = "SessionEditor", "SessionChat"
@@ -40,7 +40,7 @@ if version != "1":
             (name, index, "select-abc", "abc", "abc-after-" + prior),
             (name, index, "f19", "ko", "entry-after-" + prior),
         ]
-        if version in ("3", "4") and prior == "en":
+        if version in ("3", "4", "5") and prior == "en":
             steps += [
                 (editor, 1, "f19", "en", "caps-to-en"),
                 (editor, 1, "f19", "ko", "caps-to-ko"),
@@ -162,7 +162,7 @@ if not control:
     raise SystemExit("IMK positive controls did not pass")
 if not results[1]:
     raise SystemExit("Shift + Space control failed")
-if version in ("2", "3", "4") and not all(results):
+if version in ("2", "3", "4", "5") and not all(results):
     raise SystemExit("candidate missed a window scenario")
 if abc:
     entries = [abc["entry-after-" + prior] for prior in ("en", "ko")]
@@ -170,7 +170,7 @@ if abc:
           "rapid (separate)", abc["rapid-after-en"])
     if version == "2":
         print("replay-history-simulated", version, "Korean entries", replayed_korean, len(histories))
-    if version in ("3", "4"):
+    if version in ("3", "4", "5"):
         extra = [abc[k] for k in ("caps-to-en", "caps-to-ko", "restore-other-en", "restore-caps-ko")]
         print("abc-followup", version, sum(extra), len(extra))
         if not all(entries + extra):

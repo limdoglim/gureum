@@ -8,8 +8,8 @@ private func capsProbe(_ message: @autoclosure () -> String) {
   #endif
 }
 
-/// Karabiner maps Caps Lock to F19. Some clients handle function keys
-/// before IMK. Use one hot key across ABC and both preview layouts.
+/// Exactly one opt-in trigger (physical Caps Lock or legacy F19) shares
+/// the same window checks and explicit TIS target across ABC and IMK.
 final class PreviewCaps: NSObject {
   static let shared = PreviewCaps()
   static let preference = "PreviewCapsF19"
@@ -19,7 +19,14 @@ final class PreviewCaps: NSObject {
   private var handler: EventHandlerRef?
   private var hotKey: EventHotKeyRef?
   private(set) var warning: String?
-  var enabled: Bool { Configuration.shared.bool(forKey: Self.preference) }
+  private let direct = DirectCaps()
+  private var directEnabled: Bool { Configuration.shared.bool(forKey: "PreviewDirectCaps") }
+  private var enabled: Bool { !directEnabled && Configuration.shared.bool(forKey: Self.preference) }
+
+  func directStatus() -> String {
+    direct.update(enabled: directEnabled)
+    return direct.state
+  }
 
   private var selected: String? {
     TISCopyCurrentKeyboardInputSource()?.takeRetainedValue().identifier
@@ -46,16 +53,26 @@ final class PreviewCaps: NSObject {
       self, selector: #selector(preferenceChanged(_:)),
       name: Notification.Name("org.youknowone.Gureum.preview.CapsChanged"), object: nil,
       suspensionBehavior: .deliverImmediately)
+    direct.update(enabled: directEnabled)
     refresh()
   }
 
   @objc private func preferenceChanged(_ notice: Notification) {
     // A notification cannot set a preference or switch the input source.
     _ = Configuration.shared.synchronize()
-    if !enabled {
-      warning = nil
-      WindowModes.shared.cancelShortcutEntry()
+    warning = nil
+    WindowModes.shared.cancelShortcutEntry()
+    // Only a fresh explicit opt-in can authorize a system permission prompt.
+    let prefs = Configuration.shared
+    let token = notice.object as? String
+    let request =
+      directEnabled && token != nil && token == prefs.string(forKey: "DirectCapsRequest")
+    if request {
+      prefs.removeObject(forKey: "DirectCapsRequest")
+      _ = prefs.synchronize()
     }
+    if directEnabled { unregister() }
+    direct.update(enabled: directEnabled, request: request)
     refresh()
   }
 
@@ -135,9 +152,19 @@ final class PreviewCaps: NSObject {
       || id == GureumInputSource.qwerty.rawValue
   }
 
+  func directPressed() {
+    guard directEnabled else { return }
+    switchLayout()
+  }
+
   private func pressed() {
+    guard hotKey != nil, enabled else { return }
+    switchLayout()
+  }
+
+  private func switchLayout() {
     capsProbe("pressed ABC \(selected == Self.abc) secure \(IsSecureEventInputEnabled())")
-    guard hotKey != nil, enabled, !IsSecureEventInputEnabled(), let id = selected, handles(id),
+    guard !IsSecureEventInputEnabled(), let id = selected, handles(id),
       let korean = source(.han2), let english = source(.qwerty),
       let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
       let window = FrontWindow.current(for: bundle),

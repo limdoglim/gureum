@@ -43,7 +43,7 @@ xcrun swiftc -swift-version 5 "${extra[@]}" -O -whole-module-optimization -modul
   "$work"/modules/lib{SwiftIOKit,SwiftCoreServices,Fuse}.a \
   -F "$contents/Frameworks" -framework Hangul -framework InputMethodKit -framework IOKit \
   -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' \
-  "$stage"/sources/*.swift "$root/Preferences/TISInputSource+.swift" "$here/PreviewCaps.swift" "$here/main.swift" -o "$exe"
+  "$stage"/sources/*.swift "$root/Preferences/TISInputSource+.swift" "$here/DirectCaps.swift" "$here/PreviewCaps.swift" "$here/main.swift" -o "$exe"
 plutil -lint "$contents/Info.plist" "$contents"/Resources/*.lproj/InfoPlist.strings
 codesign --force --sign - --timestamp=none "$fw"
 bash "$root/tools/setup/build.sh" settings "$app" "$contents/Helpers" "$stage/cache"
