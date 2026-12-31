@@ -2,7 +2,7 @@ import AppKit
 import Carbon
 
 // A normal GUI client. No input engine, MockInputController, IMK server,
-// global keyboard events or direct calls into the input method are linked.
+// or direct calls into the input method are linked.
 @main
 @MainActor
 struct Client {
@@ -30,45 +30,55 @@ struct Client {
       && NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid()
   }
 
-  static func send(_ w: NSWindow, _ code: UInt16, _ text: String, shift: Bool = false) {
+  static func request(_ w: NSWindow, _ phase: String, _ resume: @escaping () -> Void) {
     guard isReady(w) else { exit(8) }
-    for type in [NSEvent.EventType.keyDown, .keyUp] {
-      let event = NSEvent.keyEvent(
-        with: type, location: .zero, modifierFlags: shift ? .shift : [],
-        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
-        context: nil, characters: text, charactersIgnoringModifiers: text,
-        isARepeat: false, keyCode: code)!
-      NSApp.sendEvent(event)
+    let message = [last, String(getpid()), String(w.windowNumber), phase].joined(separator: " ")
+    try! message.write(to: file("keys"), atomically: true, encoding: .utf8)
+    func waitForKeys() {
+      if Date() > deadline { exit(10) }
+      if (try? String(contentsOf: file("ack"), encoding: .utf8)) == message {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { resume() }
+      } else {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) { waitForKeys() }
+      }
     }
+    waitForKeys()
   }
 
   static func type(_ w: NSWindow, _ sequence: String, _ initial: String) {
     let v = w.contentView as! NSTextView
     let start = v.string.utf16.count
     let before = mode()
-    send(w, 5, "g")
-    let afterFirst = mode()
-    send(w, 40, "k")
-    send(w, 1, "s")
-    let marked = v.hasMarkedText()
-    send(w, 49, " ")
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-      let tail = (v.string as NSString).substring(from: start)
-      let result = tail == "한 " ? "ko" : tail == "gks " ? "en" : "other"
-      let target = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Input Methods/GureumPreview.app").standardizedFileURL.path
-      let live = NSRunningApplication.runningApplications(withBundleIdentifier: id).contains {
-        $0.bundleURL?.standardizedFileURL.path == target && $0.processIdentifier != getpid()
+    request(w, "first") {
+      let first = mode()
+      request(w, "finish") {
+        let marked = v.hasMarkedText()
+        request(w, "commit") {
+          report(w, v, sequence, initial, start, before, first, marked)
+        }
       }
-      let context = (v.inputContext?.value(forKey: "selectedKeyboardInputSource") as? String) ?? ""
-      let contextMode = context == id + ".qwerty" ? "en" : context == id + ".han2" ? "ko" : "other"
-      let row = [
-        sequence, String(getpid()), String(w.windowNumber), initial, before, afterFirst,
-        result, String(marked), String(v.hasMarkedText()), mode(), String(live), String(isReady(w)), contextMode,
-      ].joined(separator: " ")
-      try! row.write(to: file("reply"), atomically: true, encoding: .utf8)
-      poll()
     }
+  }
+
+  static func report(
+    _ w: NSWindow, _ v: NSTextView, _ sequence: String, _ initial: String,
+    _ start: Int, _ before: String, _ afterFirst: String, _ marked: Bool
+  ) {
+    let tail = (v.string as NSString).substring(from: start)
+    let result = tail == "한 " ? "ko" : tail == "gks " ? "en" : "other"
+    let target = FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent("Library/Input Methods/GureumPreview.app").standardizedFileURL.path
+    let live = NSRunningApplication.runningApplications(withBundleIdentifier: id).contains {
+      $0.bundleURL?.standardizedFileURL.path == target && $0.processIdentifier != getpid()
+    }
+    let context = (v.inputContext?.value(forKey: "selectedKeyboardInputSource") as? String) ?? ""
+    let contextMode = context == id + ".qwerty" ? "en" : context == id + ".han2" ? "ko" : "other"
+    let row = [
+      sequence, String(getpid()), String(w.windowNumber), initial, before, afterFirst,
+      result, String(marked), String(v.hasMarkedText()), mode(), String(live), String(isReady(w)), contextMode,
+    ].joined(separator: " ")
+    try! row.write(to: file("reply"), atomically: true, encoding: .utf8)
+    poll()
   }
 
   static func perform(_ w: NSWindow, _ sequence: String, _ action: String, _ attempts: Int) {
@@ -96,9 +106,12 @@ struct Client {
     case "toggle":
       let view = w.contentView as! NSTextView
       let initialLength = view.string.utf16.count
-      send(w, 49, " ", shift: true)
-      print("toggle document delta", view.string.utf16.count - initialLength)
-      fflush(stdout)
+      request(w, "toggle") {
+        print("toggle document delta", view.string.utf16.count - initialLength)
+        fflush(stdout)
+        type(w, sequence, initial)
+      }
+      return
     case "visit":
       break
     default: exit(7)

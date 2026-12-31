@@ -41,7 +41,17 @@ for num, (name, window, action, expected, label) in enumerate(steps):
         visited.add(name)
         last = name
     file = root / (name + ".reply")
+    keyfile = root / (name + ".keys")
+    ackfile = root / (name + ".ack")
     for _ in range(300):
+        if keyfile.exists():
+            request = keyfile.read_text()
+            if request.startswith(f"{num} ") and (not ackfile.exists() or ackfile.read_text() != request):
+                seq, target, command, pid, wid, phase = request.split()
+                assert f"{seq} {target} {command}" == f"{num} {window} {action}"
+                subprocess.run([str(root / "keys"), name, pid, wid, phase], check=True, timeout=8)
+                tmp.write_text(request)
+                tmp.replace(ackfile)
         if file.exists() and file.read_text().startswith(f"{num} "):
             break
         time.sleep(0.05)

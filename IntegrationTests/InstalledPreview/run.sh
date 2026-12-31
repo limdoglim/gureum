@@ -48,6 +48,7 @@ codesign --verify --deep --strict "$package/GureumPreview.app"
 test "$(plutil -extract GureumPreviewVersion raw -o - "$package/GureumPreview.app/Contents/Info.plist")" = "$version"
 xcrun swiftc -swift-version 5 -parse-as-library Preferences/TISInputSource+.swift "$src/Source.swift" -o "$work/source"
 xcrun swiftc -swift-version 5 -parse-as-library Preferences/TISInputSource+.swift "$src/Client.swift" -o "$work/Entity"
+xcrun swiftc -swift-version 5 -parse-as-library OSXCore/FrontWindow.swift "$src/Keys.swift" -o "$work/keys"
 for name in SessionEditor SessionChat; do
   dest="$work/$name.app"
   mkdir -p "$dest/Contents/MacOS"
