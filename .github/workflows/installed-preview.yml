@@ -8,17 +8,18 @@ permissions:
 jobs:
   installed:
     if: github.repository == 'limdoglim/gureum'
-    runs-on: macos-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
+        os: [macos-15, macos-26-intel]
         preview: ["1", "2"]
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Install one verified release in this disposable hosted Mac
+      - name: Test one version in this disposable hosted Mac
         shell: bash
         env:
           VERSION: ${{ matrix.preview }}
