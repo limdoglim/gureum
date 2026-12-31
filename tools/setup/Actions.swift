@@ -2,7 +2,7 @@ import AppKit
 import Carbon
 
 enum Setup {
-  static let version = "1.13.3-preview.6"
+  static let version = "1.13.3-preview.7"
   static let suite = "org.youknowone.Gureum.preview"
   static let bundle = "org.youknowone.inputmethod.Gureum.preview"
   static let installed = FileManager.default.homeDirectoryForCurrentUser

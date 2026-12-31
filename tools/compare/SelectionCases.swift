@@ -13,6 +13,8 @@ final class PreviewCaps {
     return selected
   }
   var generation: UInt64 = 0
+  var lockOverride: Bool?
+  func inputBegan() -> Bool? { lockOverride }
 }
 
 func selectionCases() -> Bool {
@@ -25,7 +27,8 @@ func selectionCases() -> Bool {
   for _ in 0..<30 {
     for scenario in [
       "same-window", "auto-off", "app-off", "late-report", "during-preedit",
-      "quick-return", "external", "shift-delay", "switch-after-shift", "foreign",
+      "quick-return", "external", "shift-delay", "switch-after-shift", "foreign", "lost-lock",
+      "unwanted-lock",
     ] {
       autoreleasepool {
         WindowModeSettings.enabled = scenario != "auto-off"
@@ -42,11 +45,12 @@ func selectionCases() -> Bool {
           modes.beginShortcutEntry(window, mode: mode == ko ? .korean : .english)
           caps.selected = mode
         }
-        func type(_ keys: String, shift: Bool = false) {
+        func type(_ keys: String, shift: Bool = false, locked: Bool = false) {
           for c in keys {
             let code: KeyCode = c == " " ? .space : keyMapReversed[String(c)]!.0
             let event = NSEvent.keyEvent(
-              with: .keyDown, location: .zero, modifierFlags: shift ? .shift : [],
+              with: .keyDown, location: .zero,
+              modifierFlags: shift ? .shift : (locked ? .capsLock : []),
               timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil,
               characters: String(c), charactersIgnoringModifiers: String(c), isARepeat: false,
               keyCode: UInt16(code.rawValue))!
@@ -99,6 +103,11 @@ func selectionCases() -> Bool {
           change(en)
           type("gks")
           expected = "agks"
+        case "lost-lock", "unwanted-lock":
+          caps.lockOverride = scenario == "lost-lock"
+          type("gks", locked: scenario == "unwanted-lock")
+          caps.lockOverride = nil
+          expected = scenario == "lost-lock" ? "aGKS" : "agks"
         case "foreign":
           caps.selected = "com.apple.keylayout.ABC"
           type("gks")
@@ -116,5 +125,5 @@ func selectionCases() -> Bool {
     }
   }
   for key in results.keys.sorted() { print("sync", key, results[key]!, "/ 30") }
-  return results.count == 10 && results.values.allSatisfy { $0 == 30 }
+  return results.count == 12 && results.values.allSatisfy { $0 == 30 }
 }

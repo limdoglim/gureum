@@ -182,7 +182,14 @@ extension InputController {  // IMKServerInputHandleEvent
         return false
       }
       #if GUREUM_PREVIEW
+        var typingFlags = event.modifierFlags
+        // A native Caps Lock action may precede the raw key-up by a few frames.
+        if let locked = PreviewCaps.shared.inputBegan() {
+          if locked { typingFlags.insert(.capsLock) } else { typingFlags.remove(.capsLock) }
+        }
         reconcileSelection(client)
+      #else
+        let typingFlags = event.modifierFlags
       #endif
 
       dlog(
@@ -229,7 +236,7 @@ extension InputController {  // IMKServerInputHandleEvent
       }
 
       let result = receiver.input(
-        text: event.characters, key: keyCode, modifiers: event.modifierFlags, client: client)
+        text: event.characters, key: keyCode, modifiers: typingFlags, client: client)
       dlog(debugLogging, "LOGGING::PROCESSED::\(result)")
       return result.processed
     case .flagsChanged:

@@ -45,8 +45,10 @@ struct Guide: View {
   @GuideState private var confirmedApp: NSRunningApplication?
   @GuideState private var warnAboutAccess = false
   @GuideState private var installDialog = false
+  @GuideState private var disableDialog = ""
   @GuideState private var directDialog = false
   @GuideState private var accessDialog = false
+  @GuideState private var latchStatus = ""
   @GuideState private var directStatus = "off"
   @GuideState private var legacyExpanded = false
   @GuideState private var caps: Bool
@@ -112,13 +114,16 @@ struct Guide: View {
       probing = true
       Task { @MainActor in
         var status = "off"
-        let verified = await Restart.confirm(app, directStatus: { status = $0 })
+        var latch = ""
+        let verified = await Restart.confirm(
+          app, directStatus: { status = $0 }, latchStatus: { latch = $0 })
         if !busy && !app.isTerminated {
+          latchStatus = latch
           directStatus = status
           if verified || confirmedApp?.isEqual(app) != true { stale = !verified }
           if verified {
             if retry {
-              hint = "구름 미리보기 6이 실행 중입니다. 다시 시작하지 않아도 됩니다."
+              hint = "구름 미리보기 7이 실행 중입니다. 다시 시작하지 않아도 됩니다."
               error = ""
             }
             confirmedApp = app
@@ -347,7 +352,7 @@ struct Guide: View {
           Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 43, height: 43)
           VStack(alignment: .leading, spacing: 3) {
             Text("구름").font(.title2.bold())
-            Text("미리보기 6").font(.caption).foregroundStyle(.secondary)
+            Text("미리보기 7").font(.caption).foregroundStyle(.secondary)
           }
         }.padding(.bottom, 21)
         ForEach(Page.allCases) { p in
@@ -449,12 +454,24 @@ struct Guide: View {
     } message: {
       Text("입력 중인 글자를 먼저 확정하세요. 설치 파일과 권한은 변경하지 않습니다. 구름 자판은 잠시 ABC로 바뀌고 창별 기억은 초기화됩니다.")
     }
-    .alert("Caps Lock을 한영 전환 전용으로 쓸까요?", isPresented: $directDialog) {
+    .alert(
+      "대문자 잠금이 켜져 있어요",
+      isPresented: Binding(
+        get: { !disableDialog.isEmpty }, set: { if !$0 { disableDialog = "" } })
+    ) {
+      Button("돌아가기", role: .cancel) {}
+      Button("그래도 끄기") {
+        if disableDialog == "hold" { prefs.set("hold", false) } else { enableCaps(false) }
+      }
+    } message: {
+      Text("보조 키가 ‘동작 없음’이면 대문자 잠금을 풀기 어려울 수 있습니다. 먼저 Caps Lock을 길게 눌러 잠금을 해제하세요.")
+    }
+    .alert("Caps Lock으로 한영을 전환할까요?", isPresented: $directDialog) {
       Button("취소", role: .cancel) {}
       Button("직접 전환 켜기") { startEngine(enableDirect: true) }
     } message: {
       Text(
-        "구름 미리보기에 입력 모니터링 권한이 필요합니다. 구름은 Caps Lock을 누르고 뗀 신호만 받습니다. 이 기능을 켜면 구름의 F19 전환은 꺼집니다. 기존 키 매핑을 해제하고 macOS 보조 키에서 Caps Lock을 ‘동작 없음’으로 설정하세요. 이 키의 대문자 잠금도 꺼집니다."
+        "짧게 누르면 한영이 바뀝니다. 길게 눌러 대문자를 잠그는 기능은 아래에서 선택할 수 있습니다. 입력 모니터링 권한이 필요하며 구름의 F19 전환은 꺼집니다. macOS 키 매핑은 변경하지 않습니다."
       )
     }
     .onAppear { refresh() }
@@ -563,7 +580,7 @@ struct Guide: View {
       }
       VStack(alignment: .leading, spacing: 13) {
         row(
-          1, installed ? (stale ? "구름만 다시 시작하세요" : "구름 미리보기 6 설치됨") : "입력기 설치",
+          1, installed ? (stale ? "구름만 다시 시작하세요" : "구름 미리보기 7 설치됨") : "입력기 설치",
           stale
             ? "입력 중인 글자를 확정하세요. 구름 자판은 잠시 ABC로 바뀝니다. 다른 앱은 열린 채로 유지됩니다."
             : installed
@@ -667,6 +684,12 @@ struct Guide: View {
           get: { enabled },
           set: { value in
             demo = key
+            if !value && (key == "hold" || key == "caps")
+              && NSEvent.modifierFlags.contains(.capsLock)
+            {
+              disableDialog = key
+              return
+            }
             if key == "caps" {
               enableCaps(value)
             } else if key == "legacy" {
@@ -681,6 +704,7 @@ struct Guide: View {
 
   private var demoEnabled: Bool {
     switch demo {
+    case "hold": prefs.hold && d.directEnabled
     case "space": prefs.space
     case "protection": prefs.protection && prefs.space
     case "f18": prefs.f18
@@ -724,8 +748,32 @@ struct Guide: View {
           "Karabiner에 기기별 Caps Lock 규칙이 저장되어 있습니다. 지금 쓰는 키보드에 적용되는지는 확인할 수 없습니다. 전환이 안 될 때만 Simple Modifications에서 해당 키보드를 확인하세요.",
           systemImage: "info.circle")
       }
-      Text("키보드 단축키 → 보조 키에서 쓸 키보드를 고르고 Caps Lock을 ‘동작 없음’으로 바꾸세요. 대문자 잠금도 꺼집니다.")
-      Text("텍스트 입력 → 편집에 Caps Lock 전환이 보이면 꺼 주세요.")
+      if d.directEnabled {
+        option(
+          "hold", "길게 눌러 대문자 잠금",
+          "0.5초간 누르면 원래 자판으로 돌아와 대문자 잠금을 켜거나 끕니다. 그 전에 글자를 치면 한영 전환을 유지합니다.", prefs.hold)
+        if prefs.hold && directStatus == "listening" && latchStatus == "ready" {
+          Label(
+            NSEvent.modifierFlags.contains(.capsLock) ? "현재 대문자 잠금 켜짐" : "현재 대문자 잠금 꺼짐",
+            systemImage: "capslock"
+          ).foregroundStyle(.secondary)
+        }
+        if directStatus == "listening" && ["failed", "unavailable"].contains(latchStatus) {
+          Label(
+            "대문자 잠금 상태를 제어할 수 없어요. 직접 전환을 끄고 보조 키에서 Caps Lock을 기본값으로 복원하세요.",
+            systemImage: "exclamationmark.triangle"
+          )
+          .foregroundStyle(.orange)
+        }
+        DisclosureGroup("한 번 눌렀는데 두 번 전환되거나 대문자가 켜지나요?") {
+          VStack(alignment: .leading, spacing: 5) {
+            Text("두 번 전환되면 키보드 → 텍스트 입력 → 편집에서 Caps Lock 전환을 끄세요.")
+            Text(
+              "짧게 눌러도 대문자가 켜지면 키보드 단축키 → 보조 키에서 해당 키보드의 Caps Lock만 ‘동작 없음’으로 바꿔 보세요. 구름이 실행되는 동안에는 길게 눌러 대문자를 잠글 수 있습니다."
+            )
+          }.padding(.top, 4)
+        }
+      }
       HStack {
         Button("키보드 설정 열기") { Setup.openKeyboard() }
         if d.capsToF19 == true || d.deviceSpecificCaps,

@@ -48,14 +48,17 @@
         reply.check(
           Notification(
             name: .init(Setup.suite + ".Ready"), object: nonce ?? reply.nonce,
-            userInfo: ["pid": pid, "version": version ?? Setup.version, "directCaps": "ready"]))
+            userInfo: [
+              "pid": pid, "version": version ?? Setup.version, "directCaps": "ready",
+              "capsLatch": "failed",
+            ]))
       }
       receive(nonce: UUID().uuidString)
       receive(pid: 42)
       receive(version: "old")
-      precondition(!reply.ready && reply.directCaps == nil)
+      precondition(!reply.ready && reply.directCaps == nil && reply.capsLatch == nil)
       receive()
-      precondition(reply.ready && reply.directCaps == "ready")
+      precondition(reply.ready && reply.directCaps == "ready" && reply.capsLatch == "failed")
       print("PASS reply nonce, process, build and direct Caps Lock status")
     }
 

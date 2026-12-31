@@ -8,6 +8,7 @@ import Combine
 final class Preferences: ObservableObject {
   private static let preview = "org.youknowone.Gureum.preview"
   private static let exchangeKey = "InputModeExchangeKey"
+  private static let holdKey = "PreviewCapsHold"
   private static let protectKey = "ProtectShiftSpace"
   private static let rightKey = "RightToggleKey"
   private static let escapeKey = "ExchangeToRomanModeByEscapeKey"
@@ -20,6 +21,7 @@ final class Preferences: ObservableObject {
     "standard", "newKorean", "enterEnglish", "enterKorean", "disabled",
   ]
 
+  @Published private(set) var hold = true
   @Published private(set) var space = true
   @Published private(set) var protection = true
   @Published private(set) var f18 = false
@@ -56,6 +58,7 @@ final class Preferences: ObservableObject {
     let right = values[Self.rightKey] as? Int
     f18 = right == -18
     customRight = values[Self.rightKey] != nil && !f18 && right != 0
+    hold = values[Self.holdKey] as? Bool ?? true
     protection = values[Self.protectKey] as? Bool ?? true
     escape = values[Self.escapeKey] as? Bool ?? false
     windows = values[Self.windowsKey] as? Bool ?? true
@@ -85,6 +88,8 @@ final class Preferences: ObservableObject {
     switch key {
     case "space" where !customSpace && value != space:
       save(value ? Self.shiftSpace : [:], for: Self.exchangeKey)
+    case "hold" where value != hold:
+      save(value, for: Self.holdKey)
     case "protection" where value != protection:
       save(value, for: Self.protectKey)
     case "f18" where !customRight && value != f18:
@@ -124,6 +129,9 @@ final class Preferences: ObservableObject {
     defer { db.removePersistentDomain(forName: suite) }
     precondition(prefs.space && prefs.protection && prefs.windows && !prefs.f18 && !prefs.escape)
     precondition((db.persistentDomain(forName: suite) ?? [:]).isEmpty)
+    precondition(prefs.hold)
+    prefs.set("hold", false)
+    precondition(!prefs.hold && db.object(forKey: holdKey) as? Bool == false)
     prefs.set("space", false)
     precondition(
       !prefs.space && !prefs.customSpace && db.dictionary(forKey: exchangeKey)?.isEmpty == true)
@@ -138,7 +146,7 @@ final class Preferences: ObservableObject {
     prefs.set("escape", true)
     prefs.set("windows", false)
     let fresh = Preferences(suite: suite)
-    precondition(!fresh.protection && fresh.escape && !fresh.windows)
+    precondition(!fresh.hold && !fresh.protection && fresh.escape && !fresh.windows)
     db.set(["test.elsewhere": "newKorean"], forKey: rulesKey)
     for rule in supportedRules.dropFirst() {
       prefs.setRule(rule, for: "test.editor")

@@ -48,6 +48,9 @@ final class PreviewCaps: NSObject {
   }
 
   func start() {
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(focusChanged(_:)),
+      name: NSWorkspace.didActivateApplicationNotification, object: nil)
     let center = DistributedNotificationCenter.default()
     for name in [
       kTISNotifySelectedKeyboardInputSourceChanged, kTISNotifyEnabledKeyboardInputSourcesChanged,
@@ -80,11 +83,17 @@ final class PreviewCaps: NSObject {
       _ = prefs.synchronize()
     }
     if directEnabled { unregister() }
+    direct.cancelHold()
     direct.update(enabled: directEnabled, request: request)
     refresh()
   }
 
+  @objc private func focusChanged(_ notice: Notification) {
+    direct.checkContext()
+  }
+
   @objc private func changed(_ notice: Notification) {
+    direct.checkContext()
     refresh()
   }
 
@@ -160,30 +169,55 @@ final class PreviewCaps: NSObject {
       || id == GureumInputSource.qwerty.rawValue
   }
 
-  func directPressed() {
-    guard directEnabled else { return }
-    switchLayout()
-  }
+  var lockStatus: String { direct.lockStatus }
+  func inputBegan() -> Bool? { direct.inputBegan() }
 
   private func pressed() {
     guard hotKey != nil, enabled else { return }
-    switchLayout()
+    _ = switchLayout()
   }
 
-  private func switchLayout() {
+  func directPressed() -> (FrontWindow, String, String)? {
+    guard directEnabled else { return nil }
+    return switchLayout()
+  }
+
+  private func switchLayout() -> (FrontWindow, String, String)? {
     capsProbe("pressed ABC \(selected == Self.abc) secure \(IsSecureEventInputEnabled())")
     guard !IsSecureEventInputEnabled(), let id = selected, handles(id),
       let korean = source(.han2), let english = source(.qwerty),
-      let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-      let window = FrontWindow.current(for: bundle),
-      !IsSecureEventInputEnabled(), selected == id
-    else { return }
+      let window = FrontWindow.current(
+        for: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+    else { return nil }
+    let target = id == korean.identifier ? english : korean
+    let destination = target.identifier
+    guard select(target, from: id, window: window) else { return nil }
+    return (window, id, destination)
+  }
+
+  func restore(_ id: String, from: String, window: FrontWindow) -> Bool {
+    guard directEnabled, handles(id), selected == from,
+      let original = TISInputSource.sources(
+        withProperties: [kTISPropertyInputSourceID as String: id] as NSDictionary,
+        includeAllInstalled: false
+      )?.first(where: { $0.enabled && $0.identifier == id }),
+      FrontWindow.current(for: window.bundle) == window
+    else { return false }
+    return select(original, from: from, window: window)
+  }
+
+  private func select(_ target: TISInputSource, from: String, window: FrontWindow) -> Bool {
+    guard !IsSecureEventInputEnabled(), selected == from else { return false }
     // IMK activation can be synchronous. Preserve this explicit choice
     // even when the window was last used in English.
-    let toEnglish = id == korean.identifier
-    let target = toEnglish ? english : korean
     generation &+= 1
-    WindowModes.shared.beginShortcutEntry(window, mode: toEnglish ? .english : .korean)
+    if target.identifier == Self.abc {
+      WindowModes.shared.cancelShortcutEntry()
+    } else {
+      WindowModes.shared.beginShortcutEntry(
+        window,
+        mode: target.identifier == GureumInputSource.han2.rawValue ? .korean : .english)
+    }
     let status = TISSelectInputSource(target)
     capsProbe("select \(status) matched \(selected == target.identifier)")
     if status != noErr {
@@ -192,5 +226,6 @@ final class PreviewCaps: NSObject {
       NSSound.beep()
     }
     refresh()
+    return status == noErr
   }
 }

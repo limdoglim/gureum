@@ -49,6 +49,7 @@ private struct ScenePlayer: View {
       ]
     }
     switch mode {
+    case "hold": return ["쿼티 · abc", "0.5초 누르기", enabled ? "쿼티 · ABC" : "두벌식"]
     case "caps": return ["ABC", "Caps Lock", enabled ? "두벌식" : "ABC 유지"]
     case "protection": return ["⇧ + SQL", "⇧ 유지 + 공백", enabled ? "공백 입력" : "한글 전환"]
     case "escape": return ["두벌식", "Esc", enabled ? "쿼티" : "두벌식 유지"]
@@ -67,6 +68,7 @@ private struct ScenePlayer: View {
       default: return "새 창은 영문으로, 기존 창은 마지막 상태로"
       }
     }
+    if mode == "hold" { return enabled ? "길게 눌러 잠그고 다시 길게 눌러 해제해요" : "길게 눌러도 한영만 바뀌어요" }
     if !enabled && mode != "protection" { return "이 키로 구름이 한영을 바꾸지 않아요" }
     switch mode {
     case "caps": return "Caps Lock을 누르면 ABC에서 두벌식으로"

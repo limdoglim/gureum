@@ -1,3 +1,4 @@
+import AppKit
 import Carbon
 import IOKit.hid
 import IOKit.hidsystem
@@ -46,6 +47,133 @@ final class DirectCaps {
   private(set) var state = "off"
   private let listen = kIOHIDRequestTypeListenEvent
 
+  private var activeDevice: ObjectIdentifier?
+  private var hold: CapsHold<FrontWindow>?
+  private var timer: Timer?
+  private var latch: CapsLatch?
+  private var lastLock: Bool?
+  private var writeFailed = false
+  var lockStatus: String {
+    if writeFailed { return "failed" }
+    return latch?.state == nil ? "unavailable" : "ready"
+  }
+  private var wantsHold: Bool {
+    Configuration.shared.object(forKey: "PreviewCapsHold") as? Bool ?? true
+  }
+
+  func cancelHold() {
+    timer?.invalidate()
+    timer = nil
+    hold = nil
+    activeDevice = nil
+    lastLock = latch?.state
+  }
+
+  func checkContext() {
+    guard let pending = hold else { return }
+    if IsSecureEventInputEnabled() || PreviewCaps.shared.selected != pending.destination
+      || FrontWindow.current(for: pending.window.bundle) != pending.window
+    {
+      cancelHold()
+    }
+  }
+
+  func inputBegan() -> Bool? {
+    guard let pending = hold else { return nil }
+    guard !IsSecureEventInputEnabled(), pending.generation == PreviewCaps.shared.generation,
+      ProcessInfo.processInfo.systemUptime - pending.started < 3,
+      FrontWindow.current(for: pending.window.bundle) == pending.window
+    else {
+      cancelHold()
+      return nil
+    }
+    hold?.inputBegan()
+    return pending.initialLock
+  }
+
+  private static let secondsPerTick: TimeInterval = {
+    var info = mach_timebase_info_data_t()
+    mach_timebase_info(&info)
+    return Double(info.numer) / Double(info.denom) / 1_000_000_000
+  }()
+
+  private static func instant(_ value: IOHIDValue) -> TimeInterval {
+    Double(IOHIDValueGetTimeStamp(value)) * secondsPerTick
+  }
+
+  private func pressed(_ device: ObjectIdentifier, value: IOHIDValue) {
+    if activeDevice != nil { cancelHold() }
+    let count = CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
+    let start = Self.instant(value)
+    let age = ProcessInfo.processInfo.systemUptime - start
+    guard age >= -0.01, age < 1 else { return }
+    // The OS may have just changed the latch before our raw HID callback.
+    let current = latch?.state
+    let nearFlagChange =
+      CGEventSource.secondsSinceLastEventType(
+        .combinedSessionState, eventType: .flagsChanged) < 0.10
+    let initial = nearFlagChange ? (lastLock ?? current) : current
+    let caps = PreviewCaps.shared
+    guard let (window, original, destination) = caps.directPressed(),
+      let initial
+    else { return }
+    activeDevice = device
+    hold = CapsHold(
+      window: window, original: original, destination: destination,
+      generation: caps.generation, inputCount: count, started: start, initialLock: initial,
+      longPress: wantsHold)
+    guard wantsHold else { return }
+    let deadline = start + CapsHold<FrontWindow>.threshold
+    let next = Timer(
+      fire: Date(timeIntervalSinceNow: max(0, deadline - ProcessInfo.processInfo.systemUptime)),
+      interval: 0, repeats: false
+    ) { [weak self] fired in
+      guard let self, self.timer === fired else { return }
+      self.checkContext()
+      guard self.timer === fired else { return }
+      // A queued key-up can still be waiting behind a slow input-source change.
+      // If the physical state cannot be checked, rely on the hardware release time.
+      let element = IOHIDValueGetElement(value)
+      var live = Unmanaged.passUnretained(value)
+      guard !IsSecureEventInputEnabled(),
+        IOHIDDeviceGetValue(IOHIDElementGetDevice(element), element, &live) == kIOReturnSuccess,
+        IOHIDValueGetIntegerValue(live.takeUnretainedValue()) == 1,
+        IOHIDValueGetTimeStamp(value) == IOHIDValueGetTimeStamp(live.takeUnretainedValue())
+      else { return }
+      self.resolve(release: false, instant: ProcessInfo.processInfo.systemUptime)
+    }
+    timer = next
+    RunLoop.main.add(next, forMode: .common)
+  }
+
+  private func resolve(release: Bool, instant: TimeInterval) {
+    guard var pending = hold, !IsSecureEventInputEnabled(),
+      IOHIDCheckAccess(listen) == kIOHIDAccessTypeGranted
+    else {
+      cancelHold()
+      return
+    }
+    let caps = PreviewCaps.shared
+    let target = pending.destination
+    let window = pending.window
+    if !wantsHold { pending.inputBegan() }
+    let desired = pending.resolve(
+      now: instant,
+      secure: IsSecureEventInputEnabled(), current: FrontWindow.current(for: window.bundle),
+      selected: caps.selected, generation: caps.generation,
+      inputCount: CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown),
+      release: release
+    ) { caps.restore($0, from: target, window: window) }
+    if let desired, !IsSecureEventInputEnabled() {
+      writeFailed = latch?.apply(desired) != true
+    }
+    if release || pending.toggled || pending.cancelled {
+      cancelHold()
+    } else {
+      hold = pending
+    }
+  }
+
   func update(enabled: Bool, request: Bool = false) {
     guard enabled else {
       stop()
@@ -61,6 +189,9 @@ final class DirectCaps {
       return
     }
     if manager == nil {
+      latch = CapsLatch()
+      lastLock = latch?.state
+      writeFailed = false
       let source = IOHIDManagerCreate(kCFAllocatorDefault, 0)
       IOHIDManagerSetDeviceMatching(
         source,
@@ -83,14 +214,24 @@ final class DirectCaps {
           guard let ctx, result == kIOReturnSuccess else { return }
           let owner = Unmanaged<DirectCaps>.fromOpaque(ctx).takeUnretainedValue()
           let element = IOHIDValueGetElement(value)
-          let device = IOHIDElementGetDevice(element)
-          guard owner.manager != nil,
-            owner.edges.accept(
-              device: ObjectIdentifier(device), page: IOHIDElementGetUsagePage(element),
-              usage: IOHIDElementGetUsage(element), value: IOHIDValueGetIntegerValue(value),
-              secure: IsSecureEventInputEnabled())
+          let device = ObjectIdentifier(IOHIDElementGetDevice(element))
+          let page = IOHIDElementGetUsagePage(element)
+          let usage = IOHIDElementGetUsage(element)
+          let raw = IOHIDValueGetIntegerValue(value)
+          guard owner.manager != nil, page == kHIDPage_KeyboardOrKeypad,
+            usage == kHIDUsage_KeyboardCapsLock
           else { return }
-          PreviewCaps.shared.directPressed()
+          if owner.edges.accept(
+            device: device, page: page, usage: usage,
+            value: raw, secure: IsSecureEventInputEnabled())
+          {
+            owner.pressed(device, value: value)
+          } else if raw == 0 {
+            if owner.activeDevice == device {
+              owner.resolve(release: true, instant: DirectCaps.instant(value))
+            }
+            if owner.activeDevice == nil { owner.lastLock = owner.latch?.state }
+          }
         }, context)
       IOHIDManagerRegisterDeviceRemovalCallback(
         source,
@@ -98,6 +239,7 @@ final class DirectCaps {
           guard let ctx else { return }
           let owner = Unmanaged<DirectCaps>.fromOpaque(ctx).takeUnretainedValue()
           owner.edges.remove(ObjectIdentifier(device))
+          if owner.activeDevice == ObjectIdentifier(device) { owner.cancelHold() }
         }, context)
       IOHIDManagerScheduleWithRunLoop(
         source, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
@@ -116,6 +258,8 @@ final class DirectCaps {
   }
 
   private func stop() {
+    cancelHold()
+    latch = nil
     guard let source = manager else { return }
     manager = nil
     IOHIDManagerRegisterInputValueCallback(source, nil, nil)
