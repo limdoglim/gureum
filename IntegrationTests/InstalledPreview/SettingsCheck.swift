@@ -74,7 +74,7 @@ enum SettingsCheck {
       let all = read(ax, kAXWindowsAttribute) as? [AXUIElement], all.count == 1,
       let win = all.first, belongs(win, to: app),
       let focused = read(ax, kAXFocusedWindowAttribute), CFEqual(win, focused),
-      read(win, kAXTitleAttribute) as? String == "구름 환경설정",
+      read(win, kAXTitleAttribute) as? String == "구름 미리보기",
       (read(win, "AXSheets") as? [AXUIElement] ?? []).isEmpty
     else { return nil }
     return win
@@ -85,7 +85,7 @@ enum SettingsCheck {
     _ app: NSRunningApplication, _ ax: AXUIElement, page: (String, String), next: String?
   ) async throws {
     let deadline = Date().addingTimeInterval(12)
-    var status = "waiting for the focused 구름 환경설정 window"
+    var status = "waiting for the focused 구름 미리보기 window"
     while Date() < deadline {
       guard matches(app) else { throw Failure("settings process exited or changed") }
       if let win = window(app, ax) {

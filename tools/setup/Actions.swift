@@ -25,6 +25,22 @@ enum Setup {
     return .test
   }
 
+  enum Access: Equatable { case normal, permission, connection, keyboard }
+
+  static func access(_ d: Diagnostics, status: String) -> Access {
+    guard d.directEnabled, d.running, d.installedVersion == version else { return .normal }
+    switch status {
+    case "permission": return .permission
+    case "failed": return .connection
+    case "missing": return .keyboard
+    default: return .normal
+    }
+  }
+
+  static func needsAccessWarning(_ d: Diagnostics, sameIdentity: @autoclosure () -> Bool) -> Bool {
+    d.installedVersion != nil && d.directEnabled && !sameIdentity()
+  }
+
   static func setF19(_ enabled: Bool) throws {
     let d = Diagnostics.read()
     guard d.installedVersion == version, d.han2, d.qwerty else {
@@ -160,6 +176,17 @@ enum Setup {
       precondition(next(d, caps: true, status: status) == .switcher)
     }
     precondition(next(d, caps: true, status: "listening") == .test)
+    precondition(access(d, status: "permission") == .normal)
+    d.running = true
+    precondition(access(d, status: "permission") == .permission)
+    precondition(access(d, status: "missing") == .keyboard)
+    precondition(access(d, status: "failed") == .connection)
+    precondition(access(d, status: "listening") == .normal)
+    precondition(needsAccessWarning(d, sameIdentity: false))
+    precondition(!needsAccessWarning(d, sameIdentity: true))
+    d.directEnabled = false
+    precondition(access(d, status: "permission") == .normal)
+    precondition(!needsAccessWarning(d, sameIdentity: false))
     precondition(!exercise("gks ", selected: bundle + ".han2", armed: true))
     precondition(!exercise("한 ", selected: "com.apple.keylayout.ABC", armed: true))
     precondition(!exercise("한 ", selected: bundle + ".han2", armed: false))

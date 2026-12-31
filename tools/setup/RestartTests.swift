@@ -62,6 +62,17 @@
     static func main() throws {
       try swapTest()
       replyTest()
+      for requested in [false, true] {
+        for enabled in [false, true] {
+          for status in [nil, "off", "permission", "listening", "failed", "missing", "unknown"] {
+            let allowed = requested && enabled && ["permission", "failed"].contains(status ?? "")
+            precondition(
+              Restart.shouldRestartForAccess(
+                requested: requested, enabled: enabled, status: status) == allowed)
+          }
+        }
+      }
+      print("PASS explicit permission restart and healthy process protection")
       let mount = URL(
         fileURLWithPath:
           "/private/var/folders/ab/fixture/T/AppTranslocation/6C79B80E-3FD4-44D6-ACAE-CC05822E7856",

@@ -70,3 +70,15 @@
 work=$(mktemp -d /tmp/gureum-deps.XXXXXXXX)
 bash tools/distribution/package.sh "$work" "$PWD/build/preview"
 ```
+
+## 업데이트 후 키보드가 연결되지 않을 때
+
+설정 도우미의 권한 안내는 실행 중인 입력기가 보고한 상태를 사용합니다. 입력 모니터링에 **GureumPreview.app**이 이미 켜져 있어도 구름에서 권한이 없다고 표시하면 해당 항목만 목록에서 빼고 **구름 위치 보기**에서 찾은 `~/Library/Input Methods/GureumPreview.app`을 다시 추가하세요. 앱 파일을 삭제할 필요는 없습니다. 돌아와서 **다시 확인**을 누르세요. 필요할 때만 **구름만 다시 시작**을 선택하세요. 복구 중에도 구름 쿼티에서 Shift + Space를 쓸 수 있습니다.
+
+입력기를 바꾸지 않고 설정 안내만 배포할 때는 이전 통합 앱에서 꺼낸 입력기로 아래 명령을 실행합니다. 이전 설정 창은 먼저 닫으세요. 동일한 빌드의 창이 떠 있으면 기존 창이 열립니다. 설치된 입력기의 내장 설정 화면은 이전 버전 그대로입니다.
+
+```sh
+bash tools/setup/build.sh setup-only "$previous/Gureum.app/Contents/Resources/GureumPreview.app" "$stage" "$cache"
+```
+
+새 입력기를 빌드할 때에는 [배포 서명과 이전 버전 확인 방법](SIGNING.md)을 참고하세요.

@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Security
 
 /// Synchronous. Call only from the setup action, never while polling status.
 enum Installer {
@@ -24,6 +25,45 @@ enum Installer {
 
   static func validate(_ source: URL) throws {
     try verify(source, currentOnly: true)
+  }
+
+  /// Preflight the two IMK bundles when presenting the update dialog. A match
+  /// cannot guarantee a permission grant. Always ask the running IME afterwards.
+  static func preservesIdentity(from installed: URL, to candidate: URL) -> Bool {
+    func load(_ url: URL) -> (code: SecStaticCode, requirement: SecRequirement)? {
+      var code: SecStaticCode?
+      var requirement: SecRequirement?
+      guard url.isFileURL, url.lastPathComponent == name,
+        (try? fm.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType) == .typeDirectory,
+        SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code,
+        SecCodeCopyDesignatedRequirement(code, [], &requirement) == errSecSuccess, let requirement
+      else { return nil }
+      return (code, requirement)
+    }
+
+    func identity(_ code: SecStaticCode, matching requirement: SecRequirement)
+      -> (team: String?, unique: Data)?
+    {
+      let checks = SecCSFlags(
+        rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode
+      ).union(.noNetworkAccess)
+      var info: CFDictionary?
+      guard SecStaticCodeCheckValidity(code, checks, requirement) == errSecSuccess,
+        SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info)
+          == errSecSuccess,
+        let data = info as? [String: Any],
+        data[kSecCodeInfoIdentifier as String] as? String == bundleID,
+        let unique = data[kSecCodeInfoUnique as String] as? Data, !unique.isEmpty
+      else { return nil }
+      return (data[kSecCodeInfoTeamIdentifier as String] as? String, unique)
+    }
+
+    guard let old = load(installed), let next = load(candidate),
+      let before = identity(old.code, matching: next.requirement),
+      let after = identity(next.code, matching: old.requirement), before.team == after.team
+    else { return false }
+    // Ad hoc builds have no team. Only trust an unchanged CodeDirectory.
+    return before.team?.isEmpty == false || before.unique == after.unique
   }
 
   static func verify(_ app: URL, currentOnly: Bool) throws {

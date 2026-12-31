@@ -302,18 +302,33 @@ enum Restart {
     return selection
   }
 
+  static func shouldRestartForAccess(requested: Bool, enabled: Bool, status: String?) -> Bool {
+    requested && enabled && (status == "permission" || status == "failed")
+  }
+
   @discardableResult
   static func apply(
     previous: NSRunningApplication? = nil, backup: URL? = nil,
-    paused: Selection? = nil
+    paused: Selection? = nil, recheckAccess: Bool = false
   ) async throws -> pid_t {
     try Installer.validate(Setup.installed)
+    guard !recheckAccess || (paused == nil && backup == nil && previous != nil) else {
+      throw SetupError("실행 중인 구름을 먼저 확인하세요.")
+    }
     // A successful swap makes the old mount fail capture() by design. Check
     // the new generation first, then use the pre-swap identity before quitting.
     let candidate = try paused?.previous == nil ? capture() : singleRunning()
-    if let candidate, await confirm(candidate) {
-      try await paused?.restore()
-      return candidate.processIdentifier
+    var access: String?
+    if let candidate, await confirm(candidate, directStatus: { access = $0 }) {
+      if !shouldRestartForAccess(
+        requested: recheckAccess, enabled: recheckAccess && Diagnostics.read().directEnabled,
+        status: access)
+      {
+        try await paused?.restore()
+        return candidate.processIdentifier
+      }
+    } else if recheckAccess {
+      throw SetupError("설치된 구름의 응답을 확인할 수 없어 종료하지 않았습니다.")
     }
     if let previous, let candidate, !candidate.isEqual(previous) {
       throw SetupError("실행 중인 입력기가 바뀌었습니다. 상태를 다시 확인하세요.")
@@ -323,6 +338,11 @@ enum Restart {
     let result: pid_t
     do {
       if let old = candidate, !old.isTerminated {
+        if recheckAccess {
+          guard matches(old, at: Setup.installed), Diagnostics.read().directEnabled else {
+            throw SetupError("구름 실행 위치 또는 Caps Lock 설정이 변경되어 중단했습니다.")
+          }
+        }
         guard selection.previous?.permits(old, backup: backup) ?? eligible(old) else {
           throw SetupError("실행 중인 구름과 백업이 일치하지 않아 종료하지 않았습니다.")
         }

@@ -6,6 +6,7 @@ if [[ $# != 2 || $1 != /* || $2 != /* || $1 == / || $2 == / || $(uname -m) != ar
   exit 2
 fi
 root=$(cd "$(dirname "$0")/../.." && pwd)
+source "$root/tools/distribution/signing.sh"
 work=$1
 out=$2
 version=1.13.3-preview.6
@@ -36,7 +37,7 @@ compiler=(-O -warnings-as-errors -target arm64-apple-macosx14.0 -module-cache-pa
 xcrun swiftc "${compiler[@]}" -swift-version 6 tools/right-key/GureumRightKey.swift -o "$package/build/GureumRightKey"
 xcrun swiftc "${compiler[@]}" -swift-version 5 tools/live-check/{main,TextEdit}.swift -o "$package/build/GureumLiveCheck"
 for exe in "$package"/build/*; do
-  codesign --force --sign - --timestamp=none "$exe"
+  gureum_sign_code "$exe"
 done
 xcrun swiftc "${compiler[@]}" -swift-version 5 -D GUREUM_INSTALLER_TEST \
   tools/setup/{Installer,InstallerTest}.swift -o "$stage/install-test"
@@ -63,6 +64,7 @@ cp -X OSXCore/data/hanja/{emoji,emoji_ko,hanjac,hanjar,hanjaw}.txt "$package/OSX
 cp -X Preferences/TISInputSource+.swift "$package/Preferences/"
 cp -X COPYING "$package/"
 sed -e 's|](\.\./\.\./docs/|](docs/|g' -e 's|](\.\./right-key/|](tools/right-key/|g' -e 's|](\.\./live-check/|](tools/live-check/|g' tools/distribution/README.md > "$package/README.md"
+printf '\n[배포 서명과 이전 버전 호환성 검사](tools/distribution/SIGNING.md)\n' >> "$package/README.md"
 ditto --norsrc --noextattr -c -k --keepParent "$stage/Gureum.app" "$stage/app.zip"
 ditto --norsrc --noextattr -c -k --keepParent "$package" "$stage/developer.zip"
 
@@ -78,8 +80,11 @@ preview="$app/Resources/GureumPreview.app"
 for license in Gureum Icons Fuse SwiftUp libhangul libhangul-objc; do
   [[ -s "$preview/Contents/Resources/Licenses/$license.txt" ]]
 done
-codesign --verify --deep --strict --verbose=2 Gureum.app
-codesign --verify --deep --strict "$preview"
+gureum_verify_code Gureum.app org.youknowone.Gureum.preview.setup
+gureum_verify_imk "$preview"
+if [[ -n ${GUREUM_PREVIOUS_IMK-} ]]; then
+  gureum_verify_continuity "$GUREUM_PREVIOUS_IMK" "$preview"
+fi
 executable=$(plutil -extract CFBundleExecutable raw -o - "$app/Info.plist")
 "$app/MacOS/$executable" --self-test
 "$preview/Contents/Helpers/GureumSettings.app/Contents/MacOS/GureumSettings" --self-test
@@ -90,11 +95,11 @@ ditto -x -k "$stage/developer.zip" "$stage/dev-check"
 cd "$stage/dev-check/$name"
 [[ -z $(find . -name '*.app' -print -quit) ]]
 for file in COPYING sources/{libhangul,objc}/COPYING sources/{fuse,swiftup}/LICENSE \
-  tools/distribution/package.sh tools/setup/RestartTests.swift OSXCore/InputController.swift; do
+  tools/distribution/{package.sh,signing.sh,SIGNING.md} tools/setup/RestartTests.swift OSXCore/InputController.swift; do
   [[ -s "$file" ]]
 done
 for exe in build/*; do
-  codesign --verify --strict "$exe"
+  gureum_verify_code "$exe"
   "$exe" --self-test
 done
 python3 tools/live-check/compare.py --self-test

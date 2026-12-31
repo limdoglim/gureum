@@ -43,8 +43,10 @@ struct Guide: View {
   @GuideState private var probing = false
   @GuideState private var retry = UserDefaults.standard.bool(forKey: "RestartPending")
   @GuideState private var confirmedApp: NSRunningApplication?
+  @GuideState private var warnAboutAccess = false
   @GuideState private var installDialog = false
   @GuideState private var directDialog = false
+  @GuideState private var accessDialog = false
   @GuideState private var directStatus = "off"
   @GuideState private var legacyExpanded = false
   @GuideState private var caps: Bool
@@ -73,6 +75,10 @@ struct Guide: View {
   }
 
   private var ready: Bool { d.installedVersion == Setup.version && d.han2 && d.qwerty && !stale }
+  private var access: Setup.Access {
+    ready ? Setup.access(d, status: directStatus) : .normal
+  }
+  private var completed: Bool { passed && keyboardReady }
   private var keyboardReady: Bool {
     ready
       && ((!caps && prefs.space)
@@ -112,7 +118,7 @@ struct Guide: View {
           if verified || confirmedApp?.isEqual(app) != true { stale = !verified }
           if verified {
             if retry {
-              hint = "실행 중인 구름 미리보기 6를 확인했습니다. 다시 시작하지 않아도 됩니다."
+              hint = "구름 미리보기 6이 실행 중입니다. 다시 시작하지 않아도 됩니다."
               error = ""
             }
             confirmedApp = app
@@ -208,6 +214,30 @@ struct Guide: View {
       refresh()
     }
   }
+  private func restartForAccess() {
+    guard !busy else { return }
+    busy = true
+    error = ""
+    hint = ""
+    Task { @MainActor in
+      defer {
+        busy = false
+        refresh()
+      }
+      do {
+        guard let app = try Restart.capture() else { throw SetupError("구름 실행을 눌러 주세요.") }
+        let pid = try await Restart.apply(previous: app, recheckAccess: true)
+        guard let live = try Restart.capture(), live.processIdentifier == pid,
+          await Restart.confirm(live, directStatus: { directStatus = $0 })
+        else { throw SetupError("구름의 응답을 다시 확인해 주세요.") }
+        if directStatus == "listening" {
+          hint = "키보드 연결을 확인했습니다. Caps Lock으로 첫 글자를 입력해 보세요."
+        } else if directStatus == "permission" {
+          error = "구름에 입력 모니터링 권한이 없습니다. 아래에서 설치된 입력기를 다시 등록하는 방법을 확인하세요."
+        }
+      } catch let issue { error = issue.localizedDescription }
+    }
+  }
   private func install(resume: Bool = false) {
     guard !busy else { return }
     busy = true
@@ -231,7 +261,9 @@ struct Guide: View {
           UserDefaults.standard.set(true, forKey: "RestartPending")
           _ = try await Restart.apply(
             previous: old, backup: resume ? nil : backup, paused: selection)
-          hint = "새 구름이 응답했습니다. 로그아웃 없이 바로 사용할 수 있습니다."
+          directStatus = "checking"
+          passed = false
+          hint = "구름을 업데이트했습니다. 로그아웃할 필요가 없습니다."
         } else {
           let now = Diagnostics.read()
           hint = now.han2 && now.qwerty ? "설치했습니다. 구름 자판을 선택해 주세요." : "설치했습니다. 두 자판을 추가해 주세요."
@@ -371,6 +403,9 @@ struct Guide: View {
               Button("설정 도우미") { go(.guide) }
             }.panel()
           }
+          if access != .normal && (page == .keys || (page == .guide && caps)) {
+            recoveryPanel
+          }
           switch page {
           case .guide: checklist
           case .keys: keys
@@ -406,11 +441,13 @@ struct Guide: View {
         install()
       }
     } message: {
-      Text(
-        d.installedVersion == nil
-          ? "사용자 계정의 입력기 폴더에 설치합니다. 기존 공식 구름과 macOS 단축키는 그대로 유지됩니다."
-          : "입력 중인 글자를 먼저 확정하세요. 실행 중인 구름 미리보기만 다시 시작합니다. 구름 자판은 잠시 ABC로 바꾼 뒤 원래 자판으로 복원합니다. 앱별 설정은 유지되고 창별 기억은 초기화됩니다."
-      )
+      Text(installMessage)
+    }
+    .alert("구름만 다시 시작할까요?", isPresented: $accessDialog) {
+      Button("취소", role: .cancel) {}
+      Button("구름만 다시 시작") { restartForAccess() }
+    } message: {
+      Text("입력 중인 글자를 먼저 확정하세요. 설치 파일과 권한은 변경하지 않습니다. 구름 자판은 잠시 ABC로 바뀌고 창별 기억은 초기화됩니다.")
     }
     .alert("Caps Lock을 한영 전환 전용으로 쓸까요?", isPresented: $directDialog) {
       Button("취소", role: .cancel) {}
@@ -421,6 +458,13 @@ struct Guide: View {
       )
     }
     .onAppear { refresh() }
+    .onChange(of: caps) { _, _ in passed = false }
+    .onChange(of: keyboardReady) { _, usable in
+      if !usable {
+        passed = false
+        armed = false
+      }
+    }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification))
     { _ in
       foreground = true
@@ -433,6 +477,15 @@ struct Guide: View {
       armed = false
       verifying = false
     }
+    .onReceive(
+      DistributedNotificationCenter.default().publisher(for: Diagnostics.selectionChanged)
+        .receive(on: RunLoop.main)
+    ) { _ in
+      // Only update the label. Never request a layout or restart the input method on a notification.
+      guard foreground else { return }
+      let current = Diagnostics.currentSelection()
+      if current != d.selected { d.selected = current }
+    }
     .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
       if foreground && (page == .guide || page == .test || page == .keys) { refresh() }
     }
@@ -441,8 +494,15 @@ struct Guide: View {
         for: .init("org.youknowone.Gureum.preview.Navigate"))
     ) { note in
       guard let route = note.object as? String else { return }
+      guard !busy else { return }
+      if let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "GureumGuide" }) {
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+      }
       if route == "keys" {
         go(.keys)
+      } else if route == "test" {
+        go(.test)
       } else if route == "guide" {
         go(.guide)
       } else if route.hasPrefix("apps/") {
@@ -481,11 +541,22 @@ struct Guide: View {
     }
   }
 
+  private var installMessage: String {
+    guard d.installedVersion != nil else {
+      return "사용자 계정의 입력기 폴더에 설치합니다. 기존 공식 구름과 macOS 단축키는 그대로 유지됩니다."
+    }
+    let base = "입력 중인 글자를 먼저 확정하세요. 구름만 다시 시작합니다. 앱별 설정은 유지되고 창별 기억은 초기화됩니다."
+    guard warnAboutAccess else { return base }
+    return "이번 업데이트에서는 Caps Lock 권한을 다시 허용해야 할 수 있습니다. "
+      + (prefs.space ? "그동안 Shift + Space로 한영을 전환할 수 있습니다." : "입력 메뉴에서 두벌식을 바로 선택할 수 있습니다.")
+      + "\n\n" + base
+  }
   private var checklist: some View {
     let installed = d.installedVersion == Setup.version
-    let count = [installed && !stale, d.han2 && d.qwerty, keyboardReady, passed].filter { $0 }.count
+    let count = [installed && !stale, d.han2 && d.qwerty, keyboardReady, completed].filter { $0 }
+      .count
     return VStack(alignment: .leading, spacing: 17) {
-      heading(passed ? "한영 전환을 확인했어요" : "구름 시작하기", "설정을 바꾸고 돌아오면 자동으로 다시 확인합니다.")
+      heading(completed ? "한영 전환을 확인했어요" : "구름 시작하기", "설정을 바꾸고 돌아오면 자동으로 다시 확인합니다.")
       HStack {
         ProgressView(value: Double(count), total: 4)
         Text("\(count) / 4").monospacedDigit().font(.callout.bold())
@@ -509,8 +580,13 @@ struct Guide: View {
                   horizontal: false, vertical: true)
             }
           } else if !installed && bundled {
-            Button(d.installedVersion == nil ? "설치하기" : "백업 후 업데이트") { installDialog = true }
-              .buttonStyle(.borderedProminent)
+            Button(d.installedVersion == nil ? "설치하기" : "백업 후 업데이트") {
+              warnAboutAccess = Setup.needsAccessWarning(
+                d,
+                sameIdentity: Installer.preservesIdentity(from: Setup.installed, to: Setup.payload))
+              installDialog = true
+            }
+            .buttonStyle(.borderedProminent)
           } else if !installed {
             Text("새 ZIP에서 Gureum.app을 여세요.").foregroundStyle(.secondary)
           } else if installed && !d.running && d.han2 && d.qwerty {
@@ -557,7 +633,7 @@ struct Guide: View {
           }
         }
         Divider()
-        row(4, "첫 글자 확인", passed ? "‘한’과 두벌식 상태를 확인했습니다." : "직접 입력해서 첫 글자까지 확인하세요.", passed) {
+        row(4, "첫 글자 확인", completed ? "‘한’과 두벌식 상태를 확인했습니다." : "직접 입력해서 첫 글자까지 확인하세요.", completed) {
           if ready { Button("입력 테스트 열기") { go(.test) }.buttonStyle(.borderedProminent) }
         }
       }.panel()
@@ -617,7 +693,8 @@ struct Guide: View {
     if !d.running { return "구름을 실행하면 Caps Lock을 감지합니다." }
     switch directStatus {
     case "listening": return "키보드 연결됨 · 짧게 눌러 첫 글자를 확인하세요."
-    case "permission": return "입력 모니터링에서 ‘구름 미리보기’를 허용하세요."
+    case "permission":
+      return "입력 모니터링에서 GureumPreview.app을 허용한 뒤 ‘다시 확인’을 누르세요."
     case "missing": return "연결된 키보드를 찾지 못했습니다. 키보드 연결을 확인하세요."
     case "failed": return "키보드에 연결할 수 없습니다. 입력 모니터링 권한과 키보드 연결을 확인하세요."
     default: return "구름 입력기의 응답을 확인하고 있습니다."
@@ -633,12 +710,6 @@ struct Guide: View {
         .foregroundStyle(directStatus == "listening" ? Color.green : Color.orange)
         if !d.running {
           Button("구름 실행") { startEngine(enableDirect: true) }
-        } else if ["permission", "failed"].contains(directStatus) {
-          HStack {
-            Button("입력 모니터링 열기") { Setup.openInputMonitoring() }
-            Button("구름 위치 보기") { NSWorkspace.shared.activateFileViewerSelecting([Setup.installed]) }
-            Button("다시 확인") { startEngine(enableDirect: true) }
-          }
         }
       }
       if d.capsToF19 == true {
@@ -673,8 +744,46 @@ struct Guide: View {
     }.font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       .padding(.leading, 31)
   }
+  private var recoveryPanel: some View {
+    VStack(alignment: .leading, spacing: 11) {
+      Label("Caps Lock 연결을 확인해 주세요", systemImage: "keyboard.badge.ellipsis")
+        .font(.headline)
+      if prefs.space {
+        Text("지금 바로 한글을 쓸 수 있어요. 쿼티에서 Shift + Space를 누르면 두벌식으로 바뀝니다.")
+        Button("권한 없이 Shift + Space로 시작") { go(.test, startSpaceTest: true) }
+          .buttonStyle(.borderedProminent).accessibilityIdentifier("gureum.access.fallback")
+      } else {
+        Text("메뉴 막대에서 두벌식(구름 미리보기)을 고르면 바로 한글을 입력할 수 있습니다. 기존 단축키는 유지됩니다.")
+      }
+      Divider()
+      if access == .keyboard {
+        Text("연결된 키보드를 찾지 못했어요. 키보드를 연결한 뒤 돌아오면 다시 확인합니다.")
+      } else {
+        Text("1. 입력 모니터링에서 GureumPreview.app을 허용하세요.")
+        HStack {
+          Button("입력 모니터링 열기") { Setup.openInputMonitoring() }
+          Button("구름 위치 보기") { NSWorkspace.shared.activateFileViewerSelecting([Setup.installed]) }
+        }
+        if access == .permission {
+          Text(
+            "이미 켜져 있나요? 목록에서 GureumPreview.app만 − 버튼으로 제거하세요. ‘구름 위치 보기’로 찾은 앱을 목록에 끌어 놓고 다시 허용하세요."
+          )
+          .foregroundStyle(.secondary)
+        } else {
+          Text("다른 키보드 앱에서 이 키보드를 사용 중인지도 확인하세요.").foregroundStyle(.secondary)
+        }
+        Text("2. 이 창으로 돌아오면 구름이 권한을 확인합니다. 계속 연결되지 않으면 구름만 다시 시작하세요.")
+        HStack {
+          Button("다시 확인") { startEngine(enableDirect: true) }
+          Button("구름만 다시 시작") { accessDialog = true }
+            .accessibilityIdentifier("gureum.access.restart")
+        }
+      }
+    }.font(.callout).fixedSize(horizontal: false, vertical: true).panel()
+      .accessibilityElement(children: .contain).accessibilityIdentifier("gureum.access.help")
+  }
   @ViewBuilder private var remoteGuide: some View {
-    if ready && prefs.space {
+    if ready && prefs.space && (access == .normal || (page == .guide && !caps)) {
       HStack(spacing: 10) {
         Label(
           "Jump Desktop 등 원격 접속에서 Caps Lock이 안 되면 구름 쿼티를 선택하고 Shift + Space를 누르세요. ABC에서는 작동하지 않습니다.",
@@ -848,6 +957,9 @@ struct Guide: View {
           typed = ""
           verifying = false
         }
+      if caps && access != .normal {
+        Button("Caps Lock 연결 방법 보기") { go(.keys) }.buttonStyle(.borderedProminent)
+      }
       PreviewScene(mode: caps ? "caps" : "space", enabled: true)
       VStack(alignment: .leading, spacing: 12) {
         Text(
@@ -874,7 +986,7 @@ struct Guide: View {
             armed = false
             if !passed { error = "‘한’과 구름 두벌식이 함께 확인되지 않았습니다. 전환 설정을 확인한 뒤 다시 시도하세요." }
           }
-        if passed {
+        if completed {
           Label("확인 완료 · 구름 두벌식으로 ‘한’이 입력됐습니다.", systemImage: "checkmark.circle.fill")
             .foregroundStyle(.green).fontWeight(.semibold)
         }

@@ -3,6 +3,7 @@
 
   /// Build with -D GUREUM_INSTALLER_TEST and pass the current signed preview app.
   /// The optional second argument is an older signed app to upgrade.
+  /// For two distinct ad hoc builds, append --expect-identity-change.
   @main
   enum InstallerTest {
     static func main() throws {
@@ -27,12 +28,19 @@
         fatalError("Unexpected success: " + description)
       }
       try Installer.validate(source)
+      precondition(!Installer.preservesIdentity(from: target, to: source))
       let initial = try attempt(source)
       precondition(initial == nil)
       try Installer.validate(target)
+      precondition(Installer.preservesIdentity(from: target, to: source))
       print("fresh install OK")
       try fm.removeItem(at: target)
       try fm.copyItem(at: old, to: target)
+      if CommandLine.arguments.dropFirst(3).first == "--expect-identity-change" {
+        try Installer.verify(target, currentOnly: false)
+        precondition(!Installer.preservesIdentity(from: target, to: source))
+        print("different valid signing identities detected before update")
+      }
       let oldID = try fm.attributesOfItem(atPath: target.path)[.systemFileNumber] as! NSNumber
       let backup = try attempt(source)!
       let backupID = try fm.attributesOfItem(atPath: backup.path)[.systemFileNumber] as! NSNumber
@@ -46,6 +54,7 @@
 
       let unsafe = root.appendingPathComponent(name)
       try fm.createSymbolicLink(at: unsafe, withDestinationURL: source)
+      precondition(!Installer.preservesIdentity(from: target, to: unsafe))
       reject("symlink source") { _ = try attempt(unsafe) }
       try fm.removeItem(at: unsafe)
       try fm.copyItem(at: source, to: unsafe)
@@ -55,6 +64,9 @@
       try fm.removeItem(at: badLink)
       let icon = unsafe.appendingPathComponent("Contents/Resources/GureumPreview.icns")
       try Data([0]).write(to: icon)
+      precondition(!Installer.preservesIdentity(from: target, to: unsafe))
+      precondition(!Installer.preservesIdentity(from: unsafe, to: source))
+      print("matching signed copy, missing app, link and corrupted signatures checked")
       reject("tampered resource") { _ = try attempt(unsafe) }
       try Installer.validate(target)
       try fm.removeItem(at: target)
@@ -64,6 +76,7 @@
       try fm.createDirectory(at: target, withIntermediateDirectories: false)
       let sentinel = target.appendingPathComponent("unrelated")
       try Data([7]).write(to: sentinel)
+      precondition(!Installer.preservesIdentity(from: target, to: source))
       reject("foreign target") { _ = try attempt(source) }
       let bytes = try Data(contentsOf: sentinel)
       precondition(bytes == Data([7]))

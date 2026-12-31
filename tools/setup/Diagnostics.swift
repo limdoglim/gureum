@@ -42,6 +42,15 @@ struct Diagnostics {
   static func selectQwerty() -> Bool { select(roman) }
   static func selectABC() -> Bool { select(abcID) }
 
+  static var selectionChanged: Notification.Name {
+    Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String)
+  }
+
+  static func currentSelection() -> String {
+    guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else { return "" }
+    return inputID(source) ?? ""
+  }
+
   static func select(_ id: String) -> Bool {
     guard !IsSecureEventInputEnabled(),
       let source = enabledSources().first(where: { inputID($0) == id })
@@ -55,9 +64,7 @@ struct Diagnostics {
     result.abc = ids.contains(abcID)
     result.han2 = ids.contains(korean)
     result.qwerty = ids.contains(roman)
-    if let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() {
-      result.selected = inputID(source) ?? ""
-    }
+    result.selected = currentSelection()
     let defaults = UserDefaults.standard
     let shortcuts = defaults.persistentDomain(forName: "com.apple.symbolichotkeys")
     result.readShortcuts(shortcuts?["AppleSymbolicHotKeys"] as? DictionaryValue)

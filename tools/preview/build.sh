@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build a standalone, ad-hoc signed IMK app with the Command Line Tools.
+# Build a standalone IMK app with the Command Line Tools.
 set -euo pipefail
 if [[ $# != 2 || ${1:-} != /* || ${2:-} != /* || ${2:-} == / ]]; then
   echo 'usage: bash tools/preview/build.sh /absolute/work /absolute/output' >&2
@@ -7,6 +7,7 @@ if [[ $# != 2 || ${1:-} != /* || ${2:-} != /* || ${2:-} == / ]]; then
 fi
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
+source "$root/tools/distribution/signing.sh"
 work=$1
 out=$2
 frameworks=${FRAMEWORKS:-/Library/Input Methods/Gureum.app/Contents/Frameworks}
@@ -45,10 +46,10 @@ xcrun swiftc -swift-version 5 "${extra[@]}" -O -whole-module-optimization -modul
   -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' \
   "$stage"/sources/*.swift "$root/Preferences/TISInputSource+.swift" "$here/DirectCaps.swift" "$here/PreviewCaps.swift" "$here/main.swift" -o "$exe"
 plutil -lint "$contents/Info.plist" "$contents"/Resources/*.lproj/InfoPlist.strings
-codesign --force --sign - --timestamp=none "$fw"
+gureum_sign_code "$fw"
 bash "$root/tools/setup/build.sh" settings "$app" "$contents/Helpers" "$stage/cache"
-codesign --force --sign - --timestamp=none "$app"
-codesign --verify --deep --strict --verbose=2 "$app"
+gureum_sign_code "$app"
+gureum_verify_imk "$app"
 otool -L "$exe"
 mv "$app" "$dest"
 echo "Built $dest"
