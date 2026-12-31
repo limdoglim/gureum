@@ -94,6 +94,9 @@
 		388186AB21EB3E72004B7FDB /* Configuration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38C2AE4C208795E700FE211A /* Configuration.swift */; };
 		388186AC21EB3FDD004B7FDB /* Debug.swift in Sources */ = {isa = PBXBuildFile; fileRef = 381DB19A21678B74005A37B9 /* Debug.swift */; };
 		FA112233445566778899AA01 /* LayoutTransitions.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA112233445566778899BB01 /* LayoutTransitions.swift */; };
+		FA112233445566778899AA05 /* FrontWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA112233445566778899BB05 /* FrontWindow.swift */; };
+		FA112233445566778899AA04 /* WindowModes.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA112233445566778899BB04 /* WindowModes.swift */; };
+		FA112233445566778899AA03 /* WindowModePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA112233445566778899BB03 /* WindowModePolicy.swift */; };
 		388186B121EB453E004B7FDB /* InputController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5BB72CC214A788100E35558 /* InputController.swift */; };
 		388186B521EB4E98004B7FDB /* MockApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 388186B321EB4E4C004B7FDB /* MockApp.swift */; };
 		388186BA21EB72F7004B7FDB /* MockInputClient.m in Sources */ = {isa = PBXBuildFile; fileRef = 3881866221EB239E004B7FDB /* MockInputClient.m */; };
@@ -393,6 +396,9 @@
 		E54B8381214299EB00527218 /* GureumComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GureumComposer.swift; sourceTree = "<group>"; };
 		E5A0EA092139098800D4AD69 /* GureumAppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GureumAppDelegate.swift; sourceTree = "<group>"; };
 		FA112233445566778899BB01 /* LayoutTransitions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutTransitions.swift; sourceTree = "<group>"; };
+		FA112233445566778899BB05 /* FrontWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrontWindow.swift; sourceTree = "<group>"; };
+		FA112233445566778899BB04 /* WindowModes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowModes.swift; sourceTree = "<group>"; };
+		FA112233445566778899BB03 /* WindowModePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowModePolicy.swift; sourceTree = "<group>"; };
 		E5BB72CC214A788100E35558 /* InputController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputController.swift; sourceTree = "<group>"; };
 		E5D234EE2141260E00595FA0 /* GureumApplicationDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GureumApplicationDelegate.swift; sourceTree = "<group>"; };
 		E5ED2DE3213030B700BD9B13 /* GureumMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GureumMenu.swift; sourceTree = "<group>"; };
@@ -599,6 +605,9 @@
 				38B9550D22A833E900A9D6E1 /* SystemConfigurationWatcher.swift */,
 				38AC8D49217C4EDA00E4B332 /* InputReceiver.swift */,
 				FA112233445566778899BB01 /* LayoutTransitions.swift */,
+				FA112233445566778899BB05 /* FrontWindow.swift */,
+				FA112233445566778899BB04 /* WindowModes.swift */,
+				FA112233445566778899BB03 /* WindowModePolicy.swift */,
 				E5BB72CC214A788100E35558 /* InputController.swift */,
 				871B807B2153DDFA0013EE69 /* InputMethodServer.swift */,
 				389289BC217B331B00F94F2C /* Composer.swift */,
@@ -1125,6 +1134,9 @@
 				3881868821EB2D8D004B7FDB /* GureumApplicationDelegate.swift in Sources */,
 				3881869321EB2DC0004B7FDB /* Configuration.swift in Sources */,
 				FA112233445566778899AA01 /* LayoutTransitions.swift in Sources */,
+				FA112233445566778899AA05 /* FrontWindow.swift in Sources */,
+				FA112233445566778899AA04 /* WindowModes.swift in Sources */,
+				FA112233445566778899AA03 /* WindowModePolicy.swift in Sources */,
 				388186B121EB453E004B7FDB /* InputController.swift in Sources */,
 				19136D73234090AA00A0BF3C /* SearchComposer.swift in Sources */,
 				38B9551022A833E900A9D6E1 /* SystemConfigurationWatcher.swift in Sources */,

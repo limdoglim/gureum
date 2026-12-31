@@ -53,11 +53,18 @@ public class InputController: IMKInputController {
   private var transitions = LayoutTransitions()
 
   func requestMode(_ mode: String, client: IMKTextInput) {
+    WindowModes.shared.remember(mode, from: self)
     transitions.requested(mode, at: ProcessInfo.processInfo.systemUptime)
     client.selectMode(mode)
   }
 
+  func resetForWindowChange() {
+    transitions.reset()
+    lastFlags = []
+  }
+
   private func resetTransitions() {
+    WindowModes.shared.invalidate()
     transitions.reset()
     lastFlags = []
     InputMethodServer.shared.io?.rollback = nil
@@ -83,6 +90,7 @@ public class InputController: IMKInputController {
   }
 
   override public func inputControllerWillClose() {
+    WindowModes.shared.leave(self)
     super.inputControllerWillClose()
   }
 
@@ -127,6 +135,12 @@ extension InputController {  // IMKServerInputHandleEvent
     // sender is (IMKTextInput & IMKUnicodeTextInput & IMTSMSupport)
     let client = asClient(sender)
 
+    if event.type == .keyDown || event.type == .flagsChanged {
+      WindowModes.shared.prepare(self, client: client, activation: false)
+      if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) {
+        WindowModes.shared.invalidate()
+      }
+    }
     switch event.type {
     case .keyDown:
       guard let keyCode = KeyCode(rawValue: Int(event.keyCode)) else {
@@ -246,16 +260,23 @@ extension InputController {  // IMKStateSetting
       return
     }
     receiver.setValue(value, forTag: tag, client: client)
+    if tag == kTextServiceInputModePropertyTag, let mode = value as? String {
+      WindowModes.shared.externalMode(mode, from: self, client: client)
+    }
   }
 
   public override func activateServer(_ sender: Any!) {
     resetTransitions()
     dlog(true, "server activated")
     super.activateServer(sender)
+    if let client = sender as? (IMKTextInput & IMKUnicodeTextInput), receiver != nil {
+      WindowModes.shared.prepare(self, client: client, activation: true)
+    }
   }
 
   public override func deactivateServer(_ sender: Any!) {
     resetTransitions()
+    WindowModes.shared.leave(self)
     dlog(true, "server deactivating")
     if responds(to: #selector(commitComposition(_:))) {
       self.commitComposition(sender)

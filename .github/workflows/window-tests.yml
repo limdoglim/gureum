@@ -1,0 +1,39 @@
+name: Window input comparison
+on:
+  push:
+    branches: [feature/ime-stability]
+    paths: ['OSXCore/**', 'tools/**', '.github/workflows/window-tests.yml']
+permissions:
+  contents: read
+jobs:
+  comparison:
+    if: github.repository == 'limdoglim/gureum'
+    runs-on: macos-26
+    timeout-minutes: 18
+    steps:
+      - name: Check out the two immutable source revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin https://github.com/limdoglim/gureum.git
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          git fetch --no-tags --depth=1 origin c23cdefda280a99ba1f88389eff7fb7db2656d03
+          mkdir "$RUNNER_TEMP/old"
+          git archive FETCH_HEAD OSXCore | tar -xf - -C "$RUNNER_TEMP/old"
+          sw_vers
+          swift --version
+      - name: Preview build and verification after extraction
+        shell: bash
+        run: bash tools/distribution/package.sh "$RUNNER_TEMP/deps" "$RUNNER_TEMP/out"
+      - name: Test foreground windows and compare both input engines
+        shell: bash
+        run: bash tools/window-check/compare.sh "$RUNNER_TEMP/deps" "$RUNNER_TEMP/old/OSXCore"
+      - name: Report formatting differences
+        if: always()
+        shell: bash
+        run: |
+          for file in OSXCore/{WindowModes,WindowModePolicy,FrontWindow,InputController}.swift; do
+            swift format format "$file" | diff -u "$file" - || true
+          done

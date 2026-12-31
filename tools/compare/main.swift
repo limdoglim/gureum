@@ -125,6 +125,11 @@ func checks() {
   word("rks"); press(.return,"\r");finish();finish()
   result("repeat-commit",view.string == "간" && !view.hasMarkedText())
 }
+if CommandLine.arguments.dropFirst().first == "--windows" {
+  windowCases(rounds: 20)
+  settings.removePersistentDomain(forName: suite)
+  exit(0)
+}
 let repeats = Int(CommandLine.arguments.dropFirst().first ?? "1")!
 precondition((1...1000).contains(repeats))
 checks()

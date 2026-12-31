@@ -8,7 +8,7 @@ fi
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$1
 out=$2
-name=GureumPreview-1.13.3-preview.1
+name=GureumPreview-1.13.3-preview.2
 mkdir -p "$work" "$out"
 archive="$out/$name-arm64.zip"
 if [[ -e "$archive" || -L "$archive" ]]; then
@@ -31,7 +31,7 @@ xcrun swiftc "${compiler[@]}" -swift-version 5 tools/live-check/{main,TextEdit}.
 for exe in "$package"/build/*; do
   codesign --force --sign - --timestamp=none "$exe"
 done
-for dir in live-check right-key preview compare distribution; do
+for dir in live-check right-key preview compare distribution window-check; do
   mkdir -p "$package/tools/$dir"
   for file in tools/"$dir"/*.{md,swift,py,sh}; do
     if [[ -f "$file" ]]; then cp -X "$file" "$package/tools/$dir/"; fi
