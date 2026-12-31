@@ -1030,7 +1030,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "cd ${PROJECT_DIR}\ntag=`git describe --tags`\ntag=${tag#GureumKIM-}\nif [ $CONFIGURATION != \"Release\" ]; then\n    tag=\"$tag\"-Debug\nfi\necho \"VERSION = $tag\" > OSX/Version.xcconfig\n";
+			shellScript = "set -eu\ncd \"${PROJECT_DIR}\"\ntag=$(git describe --tags 2>/dev/null || printf '0.0.0-%s' \"$(git rev-parse --short HEAD 2>/dev/null || echo local)\")\ntag=${tag#GureumKIM-}\ncase \"$tag\" in v[0-9]*) tag=${tag#v} ;; esac\nif [ \"$CONFIGURATION\" != \"Release\" ]; then\n    tag=\"$tag-Debug\"\nfi\n# apple-generic emits a C numeric literal. Keep the display tag separate.\nbuild=$(git rev-list --count HEAD 2>/dev/null || echo 1)\nprintf 'VERSION = %s\\nGUREUM_BUILD_NUMBER = %s\\n' \"$tag\" \"$build\" > OSX/Version.xcconfig\n";
 		};
 		38E9024E21344640005DF76A /* Print environment variables */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -1372,7 +1372,7 @@
 				CODE_SIGN_ENTITLEMENTS = OSX/Gureum.entitlements;
 				CODE_SIGN_IDENTITY = "-";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = "${VERSION}";
+				CURRENT_PROJECT_VERSION = "$(GUREUM_BUILD_NUMBER)";
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEFINES_MODULE = YES;
 				DYLIB_COMPATIBILITY_VERSION = 1;
@@ -1414,7 +1414,7 @@
 				CODE_SIGN_IDENTITY = "";
 				COMBINE_HIDPI_IMAGES = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = "${VERSION}";
+				CURRENT_PROJECT_VERSION = "$(GUREUM_BUILD_NUMBER)";
 				DEFINES_MODULE = YES;
 				DEVELOPMENT_TEAM = 9384JEL3M9;
 				DYLIB_COMPATIBILITY_VERSION = 1;
