@@ -1,8 +1,8 @@
 import AppKit
 import InputMethodKit
 
-private extension WindowModeRule {
-  var previewTitle: String {
+extension WindowModeRule {
+  fileprivate var previewTitle: String {
     switch self {
     case .standard: return "기본값으로 재설정 · 새 창 영문, 기존 창 복원"
     case .newKorean: return "새 창 한글, 기존 창 복원"

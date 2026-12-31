@@ -11,7 +11,7 @@ plutil -insert CFBundleExecutable -string WindowCheck "$info"
 plutil -insert CFBundlePackageType -string APPL "$info"
 plutil -insert CFBundleName -string WindowCheck "$info"
 plutil -insert LSUIElement -bool YES "$info"
-xcrun swiftc -swift-version 5 -target arm64-apple-macosx14.0 -O \
+xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macosx14.0" -O \
   OSXCore/WindowModePolicy.swift OSXCore/FrontWindow.swift tools/window-check/main.swift \
   -o "$app/Contents/MacOS/WindowCheck"
 codesign --force --sign - --timestamp=none "$app"

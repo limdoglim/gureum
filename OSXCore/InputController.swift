@@ -307,7 +307,8 @@ extension InputController {  // IMKCustomCommands
     else { return nil }
     let app = NSWorkspace.shared.frontmostApplication
     windowMenu.install(
-      on: copy, pid: app?.processIdentifier, bundle: app?.bundleIdentifier, name: app?.localizedName)
+      on: copy, pid: app?.processIdentifier, bundle: app?.bundleIdentifier, name: app?.localizedName
+    )
     return copy
   }
 

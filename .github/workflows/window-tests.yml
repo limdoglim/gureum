@@ -5,10 +5,17 @@ on:
     paths: ['OSXCore/**', 'tools/**', '.github/workflows/window-tests.yml']
 permissions:
   contents: read
+concurrency:
+  group: window-tests-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   comparison:
     if: github.repository == 'limdoglim/gureum'
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     steps:
       - name: Check out the two immutable source revisions
@@ -24,9 +31,17 @@ jobs:
           git archive FETCH_HEAD OSXCore | tar -xf - -C "$RUNNER_TEMP/old"
           sw_vers
           swift --version
-      - name: Preview build and verification after extraction
+      - name: Build and verify the Apple Silicon preview after extraction
+        if: runner.arch == 'ARM64'
         shell: bash
         run: bash tools/distribution/package.sh "$RUNNER_TEMP/deps" "$RUNNER_TEMP/out"
+      - name: Prepare native comparison libraries on Intel
+        if: runner.arch == 'X64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tools/compare/deps.sh "$RUNNER_TEMP/deps"
+          bash tools/distribution/hangul.sh "$RUNNER_TEMP/deps"
       - name: Test foreground windows and compare both input engines
         shell: bash
         run: bash tools/window-check/compare.sh "$RUNNER_TEMP/deps" "$RUNNER_TEMP/old/OSXCore"
