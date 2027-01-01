@@ -7,7 +7,7 @@ enum Installer {
   private static let fm = FileManager.default
   private static let bundleID = "org.youknowone.inputmethod.Gureum.preview"
   private static let name = "GureumPreview.app"
-  static let version = "1.13.3-preview.10"
+  static let version = "1.13.3-preview.11"
   private static let builds = [
     "1.13.3-preview.1": "113.3.1",
     "1.13.3-preview.2": "113.3.2",
@@ -18,7 +18,8 @@ enum Installer {
     "1.13.3-preview.7": "113.3.7",
     "1.13.3-preview.8": "113.3.8",
     "1.13.3-preview.9": "113.3.9",
-    version: "113.3.10",
+    "1.13.3-preview.10": "113.3.10",
+    version: "113.3.11",
   ]
 
   static func accepts(_ release: String, build: String, currentOnly: Bool) -> Bool {

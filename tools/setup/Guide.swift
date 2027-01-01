@@ -182,7 +182,7 @@ struct Guide: View {
           if verified || confirmedApp?.isEqual(app) != true { stale = !verified }
           if verified {
             if retry {
-              hint = "구름 미리보기 10이 실행 중입니다. 다시 시작하지 않아도 됩니다."
+              hint = "구름 미리보기 11이 실행 중입니다. 다시 시작하지 않아도 됩니다."
               error = ""
             }
             confirmedApp = app
@@ -411,7 +411,7 @@ struct Guide: View {
           Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 43, height: 43)
           VStack(alignment: .leading, spacing: 3) {
             Text("구름").font(.title2.bold())
-            Text("미리보기 10").font(.caption).foregroundStyle(.secondary)
+            Text("미리보기 11").font(.caption).foregroundStyle(.secondary)
           }
         }.padding(.bottom, 21)
         ForEach(Page.allCases) { p in
@@ -651,7 +651,7 @@ struct Guide: View {
       }
       VStack(alignment: .leading, spacing: 13) {
         row(
-          1, installed ? (stale ? "구름만 다시 시작하세요" : "구름 미리보기 10 설치됨") : "입력기 설치",
+          1, installed ? (stale ? "구름만 다시 시작하세요" : "구름 미리보기 11 설치됨") : "입력기 설치",
           stale
             ? "입력 중인 글자를 확정하세요. 구름 자판은 잠시 ABC로 바뀝니다. 다른 앱은 열린 채로 유지됩니다."
             : installed
@@ -880,18 +880,27 @@ struct Guide: View {
       } else {
         Text("1. 입력 모니터링에서 GureumPreview.app을 허용하세요.")
         HStack {
-          Button("입력 모니터링 열기") { Setup.openInputMonitoring() }
-          Button("구름 위치 보기") { NSWorkspace.shared.activateFileViewerSelecting([Setup.installed]) }
+          Button("설정과 구름 위치 함께 열기") {
+            do {
+              try Installer.validate(Setup.installed)
+              NSWorkspace.shared.activateFileViewerSelecting([Setup.installed])
+              Setup.openInputMonitoring()
+            } catch let issue { error = issue.localizedDescription }
+          }.buttonStyle(.borderedProminent).accessibilityIdentifier("gureum.access.prepare")
+          Menu("따로 열기") {
+            Button("입력 모니터링 열기") { Setup.openInputMonitoring() }
+            Button("구름 위치 보기") { NSWorkspace.shared.activateFileViewerSelecting([Setup.installed]) }
+          }.fixedSize()
         }
         if access == .permission {
           Text(
-            "이미 켜져 있나요? 목록에서 GureumPreview.app만 − 버튼으로 제거하세요. ‘구름 위치 보기’로 찾은 앱을 목록에 끌어 놓고 다시 허용하세요."
+            "이미 켜져 있으면 목록에서 GureumPreview.app만 −로 제거하세요. Finder에서 선택한 앱을 입력 모니터링 목록으로 끌어 놓고 직접 허용하세요."
           )
           .foregroundStyle(.secondary)
         } else {
           Text("다른 키보드 앱에서 이 키보드를 사용 중인지도 확인하세요.").foregroundStyle(.secondary)
         }
-        Text("2. 이 창으로 돌아오면 구름이 권한을 확인합니다. 계속 연결되지 않으면 구름만 다시 시작하세요.")
+        Text("2. 이 창으로 돌아오면 자동으로 연결을 확인합니다. 계속 연결되지 않으면 구름만 다시 시작하세요.")
         HStack {
           Button("다시 확인") { startEngine(enableDirect: true) }
           Button("구름만 다시 시작") { accessDialog = true }

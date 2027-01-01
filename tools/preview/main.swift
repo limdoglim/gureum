@@ -2,8 +2,8 @@ import AppKit
 import InputMethodKit
 
 // Keep these in the executable even if its bundle has already been replaced.
-private let previewVersion = "1.13.3-preview.10"
-private let previewBuild = "113.3.10"
+private let previewVersion = "1.13.3-preview.11"
+private let previewBuild = "113.3.11"
 
 // InputMethodKit dispatches menu selectors to the active input controller.
 // Keep the menu in sync even if a client asks for a new copy between events.

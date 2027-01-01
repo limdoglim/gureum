@@ -14,6 +14,28 @@ private func checkWindowNumbers() -> Bool {
     info[kCGWindowNumber as String] = id
     return info
   }
+  func surface(_ id: NSNumber, _ x: Int, _ y: Int, _ width: Int = 551, _ height: Int = 518) -> [String: Any] {
+    var info = row(id)
+    info[kCGWindowBounds as String] = ["X": x, "Y": y, "Width": width, "Height": height]
+    return info
+  }
+  let docA = surface(12, 100, 50)
+  let docB = surface(13, 700, 50)
+  let badgeA = surface(90, 106, 56, 66, 20)
+  let badgeB = surface(91, 706, 56, 66, 20)
+  let changed = surface(92, 106, 56, 66, 20)
+  let other = surface(88, 200, 75, 66, 20)
+  let cases: [([[String: Any]], CGWindowID?)] = [
+    ([badgeA, docA, docB], 12), ([changed, docA, docB], 12),
+    ([badgeB, docB, changed, docA], 13), ([docA, badgeB, docB], 12),
+    ([surface(93, -594, -44, 66, 20), surface(14, -600, -50)], 14),
+    ([badgeA, docB, docA], 90), ([other, docA], 88), ([badgeA], 90),
+    ([surface(94, 106, 56, 64, 20), docA], 94), ([badgeA, row(99)], 90),
+    ([badgeA, surface(0, 100, 50), docB], nil), ([surface(0, 106, 56, 66, 20), docA], nil),
+  ]
+  for (list, expected) in cases {
+    guard FrontWindow.number(for: pid, in: list) == expected else { return false }
+  }
   let behind = row(99)
   let invalid: [NSNumber?] = [nil, 0, -1, 1.5, NSNumber(value: UInt64(UInt32.max) + 2)]
   for number in invalid {

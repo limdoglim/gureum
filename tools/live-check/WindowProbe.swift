@@ -260,6 +260,7 @@ private enum Probe {
             : !NSApp.isActive ? "Background" : !window.isKeyWindow ? "Not key" : "Inactive")
     }
     let source = state ? Layout.current() : nil
+    if index == 1 { layers.stringValue = "" }
     if index == 1, let source, [Layout.en, Layout.ko].contains(source.identifier) {
       title.stringValue += "  ·  " + source.localizedName
       // Diagnose only our own visible, normal-level surfaces. A window
