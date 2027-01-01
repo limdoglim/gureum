@@ -1000,8 +1000,10 @@ struct Guide: View {
           Text("Jump에서 같은 문서를 클릭하고 실제 키보드로 다음 순서를 두 번 실행하세요.")
           Text("**Caps Lock 짧게 눌렀다 떼기 → gks → 공백**")
           Text("원격 입력 메뉴에 맞게 ‘한’과 ‘gks’가 한 번씩 나와야 합니다.")
-          Text("원격 Mac에서 Ctrl+Space가 되는데 Jump에서만 안 되면 Remote → Send macOS Shortcuts가 켜져 있는지 확인하세요.")
-            .foregroundStyle(.secondary)
+          Text(
+            "원격 Mac에서는 Ctrl+Space가 되는데 Jump에서만 안 되면 Remote 메뉴에서 macOS Shortcuts 또는 Send macOS Shortcuts가 켜져 있는지 확인하세요."
+          )
+          .foregroundStyle(.secondary)
         }
       } icon: {
         Image(systemName: "3.circle")
