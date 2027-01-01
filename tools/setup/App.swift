@@ -85,6 +85,7 @@ enum SetupApp {
     let args = CommandLine.arguments
     if args.dropFirst().elementsEqual(["--self-test"]) {
       GuideWindow.selfTest()
+      JumpLocalStatus.selfTest()
       Setup.selfTest()
       Preferences.selfTest()
       if FileManager.default.fileExists(atPath: Setup.payload.path) {

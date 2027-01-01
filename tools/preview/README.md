@@ -4,7 +4,7 @@
 
 | 기능 | 기본 상태 | 동작 |
 | --- | --- | --- |
-| Jump Desktop | 끔 | 접속하는 Mac의 활성 [Jump 원격 화면](../distribution/README.md#jump-desktop에서-caps-lock-사용)에만 Control + Space를 보냅니다. 원격 Mac은 macOS의 이전 입력 소스 선택을 사용합니다. |
+| Jump Desktop | 끔 | 활성 Jump 원격 화면에만 Ctrl+Space를 보냅니다. 구름은 접속하는 Mac의 전송 준비만 확인합니다. [원격 Mac마다 이전 입력 소스 선택과 실제 전환을 확인하세요.](../distribution/README.md#jump-desktop에서-caps-lock-사용) |
 | Caps Lock으로 전환 | 끔 | Caps Lock 누름을 직접 감지합니다. 기존 F19 방식과는 별도로 선택합니다. 구름 실행 중 ABC에서 두벌식으로 진입, 구름 안에서는 한영 전환 |
 | 길게 눌러 대문자 잠금 | 직접 전환 시 켬 | 로컬 앱에서는 0.5초간 누르면 원래 자판으로 돌아가 잠금 전환. Jump 원격 전환 중에는 짧게 눌렀다 떼면 원격 한영 전환, 0.5초간 누르면 로컬 대문자 잠금 전환 |
 | 창별 한영 상태 기억 및 자동 전환 | 켬 | 새 창 영문, 기존 창 복원. 현재 앱별로 새 창 한글, 진입 시 영문 또는 한글, 자동 전환 끄기 선택 가능 |

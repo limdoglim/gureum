@@ -29,6 +29,61 @@ extension View {
   }
 }
 
+/// The sender only reports local prerequisites. There is no reply from the remote Mac.
+enum JumpLocalStatus {
+  case setup, enableDirect, launch, keyboard, permission, failed, prepared, waiting
+
+  static func check(ready: Bool, diagnostics d: Diagnostics, direct: String, sender: String) -> Self
+  {
+    guard ready else { return .setup }
+    guard d.directEnabled, sender != "directOff" else { return .enableDirect }
+    guard d.running else { return .launch }
+    guard direct == "listening" else { return .keyboard }
+    switch sender {
+    case "permission": return .permission
+    case "failed": return .failed
+    case "ready": return .prepared
+    default: return .waiting
+    }
+  }
+
+  var title: String {
+    switch self {
+    case .setup, .enableDirect, .launch: "이 Mac · 설정 필요"
+    case .keyboard: "이 Mac · 키보드 연결 확인"
+    case .permission: "이 Mac · Jump 제어 권한 필요"
+    case .failed: "이 Mac · 전송 실패"
+    case .prepared: "이 Mac · 전송 준비됨"
+    case .waiting: "이 Mac · 응답 대기 중"
+    }
+  }
+
+  static func selfTest() {
+    var d = Diagnostics()
+    func status(_ sender: String, direct: String = "listening", ready: Bool = true) -> Self {
+      check(ready: ready, diagnostics: d, direct: direct, sender: sender)
+    }
+    precondition(status("ready") == .enableDirect)
+    d.directEnabled = true
+    precondition(status("ready") == .launch)
+    d.running = true
+    precondition(status("ready", ready: false) == .setup)
+    precondition(status("directOff") == .enableDirect)
+    for direct in ["off", "permission", "missing", "failed"] {
+      precondition(status("ready", direct: direct) == .keyboard)
+    }
+    precondition(status("permission") == .permission)
+    precondition(status("failed") == .failed)
+    precondition(status("off") == .waiting && status("unknown") == .waiting)
+    // The local previous-source shortcut says nothing about the remote shortcut.
+    for f19: Bool? in [true, false, nil] {
+      d.previousF19 = f19
+      precondition(status("ready") == .prepared)
+    }
+    print("Jump local setup, keyboard, permissions and sender checks OK")
+  }
+}
+
 @MainActor
 struct Guide: View {
   @StateObject private var prefs = Preferences()
@@ -873,26 +928,68 @@ struct Guide: View {
     }
   }
 
-  @ViewBuilder private var jumpStatus: some View {
-    if !d.directEnabled || jumpSender == "directOff" {
+  @ViewBuilder private func jumpStatus(_ status: JumpLocalStatus) -> some View {
+    switch status {
+    case .setup:
+      Text("설정 도우미에서 구름 설치와 자판 등록을 먼저 확인하세요.")
+    case .enableDirect:
       Button("Caps Lock 직접 전환 켜기") { enableCaps(true) }
-    } else if !d.running {
+    case .launch:
       Button("구름 실행") { startEngine() }
-    } else if directStatus != "listening" {
+    case .keyboard:
       Text(directMessage).foregroundStyle(.orange)
-    } else if jumpSender == "permission" {
+    case .permission:
       jumpPermission
-    } else if jumpSender == "failed" {
+    case .failed:
       Text("단축키를 보내지 못했습니다. Jump의 원격 화면을 클릭한 뒤 다시 시도하세요.")
         .foregroundStyle(.orange)
       Button("권한 설정 열기") { Setup.openAccessibility() }
-    } else if jumpSender == "ready" {
-      Label(
-        "전송 준비 완료 · Jump 원격 화면을 클릭한 뒤 Caps Lock을 눌러 확인하세요.",
-        systemImage: "checkmark.circle.fill"
-      ).foregroundStyle(.green)
-    } else {
+    case .prepared:
+      Text(
+        prefs.hold
+          ? "짧게 누르면 키를 뗄 때 전송합니다. 0.5초간 누르면 이 Mac의 대문자 잠금만 켜거나 끕니다."
+          : "키를 누르는 순간 전송합니다. 길게 누르려면 아래에서 ‘길게 눌러 대문자 잠금’을 켜세요.")
+    case .waiting:
       Text("구름 입력기의 응답을 확인하고 있습니다.")
+    }
+  }
+
+  private var jumpRemoteChecks: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Label("원격 Mac · 전환 미확인", systemImage: "questionmark.circle")
+        .font(.headline).accessibilityIdentifier("gureum.jump.remote")
+      Text("구름은 원격 설정이나 입력 결과를 읽을 수 없습니다. 접속할 Mac마다 직접 확인하세요.")
+        .foregroundStyle(.secondary)
+      Label {
+        VStack(alignment: .leading, spacing: 3) {
+          Text("원격 Mac의 시스템 설정 → 키보드 → 키보드 단축키 → 입력 소스")
+          Text("**이전 입력 소스 선택**에 체크하고 **Ctrl+Space**인지 확인하세요.")
+          Text("F19 등 다른 키라면 이 행의 단축키만 이중 클릭하고 Ctrl+Space를 누르세요.")
+          Text("‘기본값 복원’은 다른 단축키도 초기화합니다.").foregroundStyle(.secondary)
+        }
+      } icon: {
+        Image(systemName: "1.circle")
+      }
+      Label {
+        VStack(alignment: .leading, spacing: 3) {
+          Text("원격 Mac에서 텍스트 편집기(TextEdit)의 빈 문서를 열고 **Ctrl+Space**를 직접 눌러 보세요.")
+          Text("최근 두 입력 소스가 번갈아 선택됩니다. 3개 이상이면 입력 메뉴에서 ABC와 한국어 두벌식을 차례로 선택하고 두 자판이 오가는지 확인하세요.")
+          Text("다른 앱이 열리면 그 앱의 단축키가 겹치는지 확인하세요.").foregroundStyle(.secondary)
+        }
+      } icon: {
+        Image(systemName: "2.circle")
+      }
+      Label {
+        VStack(alignment: .leading, spacing: 3) {
+          Text("Jump에서 같은 문서를 클릭하고 실제 키보드로 다음 순서를 두 번 실행하세요.")
+          Text("**Caps Lock 짧게 눌렀다 떼기 → gks → 공백**")
+          Text("원격 입력 메뉴에 맞게 ‘한’과 ‘gks’가 한 번씩 나와야 합니다.")
+          Text("원격 Mac에서 Ctrl+Space가 되는데 Jump에서만 안 되면 Remote → Send macOS Shortcuts가 켜져 있는지 확인하세요.")
+            .foregroundStyle(.secondary)
+        }
+      } icon: {
+        Image(systemName: "3.circle")
+      }
     }
   }
 
@@ -910,22 +1007,20 @@ struct Guide: View {
         )
       ).toggleStyle(.switch).font(.headline).disabled(!ready)
         .accessibilityIdentifier("gureum.jump.native")
-      Text("Jump Desktop의 원격 화면에서만 Caps Lock으로 Control + Space를 보냅니다. 원격 Mac에 구름을 설치할 필요가 없습니다.")
+      Text("Jump Desktop의 원격 화면에서 Caps Lock을 누르면 Ctrl+Space를 보냅니다. 원격 Mac에 구름을 설치할 필요가 없습니다.")
         .foregroundStyle(.secondary)
       if prefs.jumpNative {
-        Text("이 Mac의 구름 입력기에 입력 모니터링과 Jump Desktop 제어 권한이 필요합니다.")
-        Text(
-          prefs.hold
-            ? "짧게 누르면 키를 뗄 때 전환합니다. 0.5초간 누르면 이 Mac의 대문자 잠금만 켜거나 끕니다."
-            : "누르는 순간 한영을 전환합니다. 길게 누르려면 아래에서 ‘길게 눌러 대문자 잠금’을 켜세요.")
-        jumpStatus
-        DisclosureGroup("한영이 바뀌지 않거나 영문 자판만 번갈아 나오나요?") {
-          VStack(alignment: .leading, spacing: 6) {
-            Text("원격 Mac의 ‘이전 입력 소스 선택’이 Control + Space로 켜져 있고 다른 단축키와 겹치지 않아야 합니다.")
-            Text("영문 자판이 두 개라면 원격 Mac의 입력 메뉴에서 원하는 영문 자판과 한글 자판을 차례로 한 번씩 선택하세요.")
-          }.padding(.top, 4)
-        }
+        let status = JumpLocalStatus.check(
+          ready: ready, diagnostics: d, direct: directStatus, sender: jumpSender)
+        Divider()
+        Label(status.title, systemImage: "keyboard")
+          .font(.headline).accessibilityIdentifier("gureum.jump.local")
+        jumpStatus(status)
+      } else {
+        Text("이 Mac에서 구름에 입력 모니터링과 Jump Desktop 제어 권한이 필요합니다.")
       }
+      Divider()
+      jumpRemoteChecks
     }.font(.callout).fixedSize(horizontal: false, vertical: true).panel()
   }
 
