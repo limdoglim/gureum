@@ -6,6 +6,7 @@ preview=$2
 out=$3
 cache=$4
 here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=tools/distribution/signing.sh
 source "$here/../distribution/signing.sh"
 only=0
 if [[ "$kind" == setup-only ]]; then
