@@ -19,6 +19,7 @@ app="$HOME/Library/Input Methods/GureumPreview.app"
 [[ ! -e "$app" && ! -L "$app" ]]
 work=$(mktemp -d /tmp/gureum-installed.XXXXXXXX)
 src=IntegrationTests/InstalledPreview
+python3 -B "$src/test_observations.py"
 package="$work/GureumPreview-$version"
 # The upgrade has a pinned predecessor and a locally built candidate. Both
 # use exactly the same account, input-method path and session, in sequence.
@@ -122,15 +123,17 @@ if ! "$work/source" install "$work" || ! "$work/source" check "$work"; then
   exit 3
 fi
 if [[ $1 == 9 ]]; then
+  "$work/source" observe-rules "$work"
   bash "$src/Upgrade.sh" "$work" "$package"
   verify_preview "$app" "$version"
   "$work/source" check "$work"
 fi
 status=0
-python3 -u "$src/run.py" "$work" "$1" || status=$?
+python3 -Bu "$src/run.py" "$work" "$1" || status=$?
 touch "$work/done"
 sleep 1
 "$work/source" select "$work"
+if [[ $1 == 9 ]]; then "$work/source" observe-rules "$work"; fi
 if "$package/build/GureumLiveCheck" --preview --dry-run; then
   "$work/check" --preview --live --trials 3 || { echo "TextEdit live check incomplete"; status=4; }
 else

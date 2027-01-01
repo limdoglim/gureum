@@ -1,6 +1,23 @@
 import AppKit
 import Carbon
 
+// Restrict the ingress sample to the test driver's tagged first keystroke.
+// Never install a global monitor or read event.characters.
+@MainActor
+private final class TrialWindow: NSWindow {
+  var onFirstKey: (() -> Void)?
+
+  override func sendEvent(_ event: NSEvent) {
+    if let sample = onFirstKey, event.type == .keyDown,
+      event.cgEvent?.getIntegerValueField(.eventSourceUserData) == 0x47524D47,
+      event.keyCode == kVK_ANSI_G, Client.isReady(self) {
+      onFirstKey = nil
+      sample()
+    }
+    super.sendEvent(event)
+  }
+}
+
 // A normal GUI client. No input engine, MockInputController, IMK server,
 // or direct calls into the input method are linked.
 @main
@@ -24,15 +41,33 @@ struct Client {
     if selected == id + ".qwerty" { return "en" }
     if selected == id + ".han2" { return "ko" }
     if selected == abc { return "abc" }
+    if selected == id { return "preview" }
     return "outside"
   }
 
-  static func mode() -> String {
-    mode(TISCopyCurrentKeyboardInputSource()?.takeRetainedValue().identifier)
+  // Read both properties from ONE retained TIS object. A missing mode is a
+  // separate observation, never inferred from the ID or underlying layout.
+  struct Selection {
+    let uptime = DispatchTime.now().uptimeNanoseconds
+    let identifier: String?
+    let source: String
+    let inputMode: String
+
+    @MainActor init() {
+      let current = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue()
+      source = mode(current?.identifier)
+      let raw = current?.property(forKey: kTISPropertyInputModeID as String) as? String
+      inputMode = raw.map { mode($0) } ?? "none"
+      identifier = source == "preview" && ["ko", "en"].contains(inputMode) ? raw : current?.identifier
+    }
+  }
+
+  static func context(_ view: NSTextView) -> String {
+    mode(view.inputContext?.value(forKey: "selectedKeyboardInputSource") as? String)
   }
 
   static func isReady(_ w: NSWindow) -> Bool {
-    NSApp.isActive && w.isKeyWindow && NSApp.keyWindow === w
+    !IsSecureEventInputEnabled() && NSApp.isActive && w.isKeyWindow && NSApp.keyWindow === w
       && w.firstResponder === w.contentView
       && NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid()
   }
@@ -52,12 +87,18 @@ struct Client {
     waitForKeys()
   }
 
-  static func type(_ w: NSWindow, _ sequence: String, _ initial: String, shortcut: String? = nil) {
+  static func type(_ w: NSWindow, _ sequence: String, _ focus: Selection, shortcut: String? = nil) {
     let v = w.contentView as! NSTextView
+    let trial = w as! TrialWindow
     // Include any stray characters inserted by a shortcut in the measured text.
     let start = v.string.utf16.count
-    func afterFirst(_ before: String) {
-      let first = mode()
+    var ingress: Selection?
+    trial.onFirstKey = { ingress = Selection() }
+    func afterFirst(_ before: Selection) {
+      trial.onFirstKey = nil
+      guard isReady(w), v.string.utf16.count >= start else { exit(8) }
+      let first = Selection()
+      let firstContext = context(v)
       let head = (v.string as NSString).substring(from: start)
       let lead: String
       if head == "g", !v.hasMarkedText() {
@@ -70,17 +111,17 @@ struct Client {
       request(w, "finish") {
         let marked = v.hasMarkedText()
         request(w, "commit") {
-          report(w, v, sequence, initial, start, before, first, lead, marked)
+          report(w, v, sequence, focus, start, before, ingress, first, firstContext, lead, marked)
         }
       }
     }
     func sendFirst() {
-      let before = mode()
+      let before = Selection()
       request(w, "first") { afterFirst(before) }
     }
     if let shortcut {
       if shortcut.hasSuffix("-first") {
-        request(w, shortcut) { afterFirst(initial) }
+        request(w, shortcut) { afterFirst(focus) }
       } else {
         request(w, shortcut) {
           print("toggle document delta", v.string.utf16.count - start)
@@ -94,9 +135,12 @@ struct Client {
   }
 
   static func report(
-    _ w: NSWindow, _ v: NSTextView, _ sequence: String, _ initial: String,
-    _ start: Int, _ before: String, _ afterFirst: String, _ lead: String, _ marked: Bool
+    _ w: NSWindow, _ v: NSTextView, _ sequence: String, _ focus: Selection,
+    _ start: Int, _ before: Selection, _ ingress: Selection?, _ first: Selection,
+    _ firstContext: String, _ lead: String, _ marked: Bool
   ) {
+    guard isReady(w), v.string.utf16.count >= start else { exit(8) }
+    let final = Selection()
     let tail = (v.string as NSString).substring(from: start)
     let result = tail == "한 " ? "ko" : tail == "gks " ? "en" : "other"
     let target = FileManager.default.homeDirectoryForCurrentUser
@@ -104,11 +148,12 @@ struct Client {
     let live = NSRunningApplication.runningApplications(withBundleIdentifier: id).contains {
       $0.bundleURL?.standardizedFileURL.path == target && $0.processIdentifier != getpid()
     }
-    let context = (v.inputContext?.value(forKey: "selectedKeyboardInputSource") as? String) ?? ""
+    let elapsed = ingress.map { String(($0.uptime - focus.uptime) / 1000) } ?? "missing"
     let row = [
-      sequence, String(getpid()), String(w.windowNumber), initial, before, afterFirst,
-      result, String(marked), String(v.hasMarkedText()), mode(), String(live), String(isReady(w)),
-      mode(context), lead,
+      sequence, String(getpid()), String(w.windowNumber), focus.source, before.source, first.source,
+      result, String(marked), String(v.hasMarkedText()), final.source, String(live), String(isReady(w)),
+      context(v), lead, focus.inputMode, before.inputMode, ingress?.source ?? "missing",
+      ingress?.inputMode ?? "missing", first.inputMode, firstContext, final.inputMode, elapsed,
     ].joined(separator: " ")
     try! row.write(to: file("reply"), atomically: true, encoding: .utf8)
     poll()
@@ -125,8 +170,8 @@ struct Client {
       }
       return
     }
-    let identifier = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue().identifier
-    let initial = mode(identifier)
+    let focus = Selection()
+    let initial = mode(focus.identifier)
     // A source is eligible for replay only once, in the very next step of
     // the same process and window. Never carry a prior ABC trial forward.
     let history = beforeABC
@@ -138,7 +183,7 @@ struct Client {
         guard initial == "abc", let history, history.window == w.windowNumber else { exit(7) }
         target = history.source
       } else if action == "select-abc" {
-        guard let identifier, initial == "ko" || initial == "en" else { exit(7) }
+        guard let identifier = focus.identifier, initial == "ko" || initial == "en" else { exit(7) }
         beforeABC = (w.windowNumber, identifier)
         target = abc
       } else {
@@ -159,14 +204,18 @@ struct Client {
       if action == "system-previous" || action == "f19-first" || initial == "abc" {
         guard initial == "abc", history?.window == w.windowNumber else { exit(7) }
       }
-      type(w, sequence, initial, shortcut: action)
+      type(w, sequence, focus, shortcut: action)
       return
-    case "visit":
+    case "f19-switch-first", "f19-pair-first":
+      guard initial == "ko" || initial == "en" else { exit(7) }
+      type(w, sequence, focus, shortcut: action)
+      return
+    case "visit", "visit-fast":
       break
     default: exit(7)
     }
-    let delay: Double = action == "start" ? 2 : (action == "visit" ? 0 : 0.65)
-    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { type(w, sequence, initial) }
+    let delay: Double = action == "start" ? 2 : (action.hasPrefix("visit") ? 0 : 0.65)
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { type(w, sequence, focus) }
   }
 
   static func poll() {
@@ -185,16 +234,22 @@ struct Client {
     w.makeKeyAndOrderFront(nil)
     _ = w.makeFirstResponder(w.contentView)
     NSApp.activate()
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + (request[2] == "visit-fast" ? 0 : 0.25)) {
       perform(w, String(request[0]), String(request[2]), 80)
     }
   }
 
   static func main() {
+    guard ["SessionEditor", "SessionChat"].contains(name),
+      Bundle.main.bundleIdentifier == "org.gureum.integration." + name,
+      root.lastPathComponent.hasPrefix("gureum-installed."),
+      root.resolvingSymlinksInPath().deletingLastPathComponent().path
+        == URL(fileURLWithPath: "/tmp").resolvingSymlinksInPath().path
+    else { exit(2) }
     let app = NSApplication.shared
     _ = app.setActivationPolicy(.regular)
     windows = [40, 80].map { offset in
-      let w = NSWindow(
+      let w = TrialWindow(
         contentRect: NSRect(x: CGFloat(offset), y: CGFloat(offset), width: 420, height: 210),
         styleMask: [.titled], backing: .buffered, defer: false)
       w.title = "Untitled"

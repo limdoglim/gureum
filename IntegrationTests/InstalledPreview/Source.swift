@@ -213,6 +213,16 @@ struct Source {
         print("registration incomplete")
         exit(3)
       }
+    case "observe-rules":
+      // Observe the disposable session without changing document restoration.
+      let hit = UserDefaults.standard.persistentDomain(forName: "com.apple.HIToolbox")
+      let props = hit?["AppleGlobalTextInputProperties"] as? [String: Any]
+      let perDocument = props?["TextInputGlobalPropertyPerContextInput"] as? NSNumber
+      print("document restoration", perDocument.map { String($0.boolValue) } ?? "unspecified")
+      let prefs = UserDefaults.standard.persistentDomain(forName: suite)
+      guard let rules = prefs?["WindowModeRules"] as? [String: String],
+        rules == ["org.gureum.integration.SessionChat": "newKorean"]
+      else { print("unexpected window rules in the test account"); exit(3) }
     case "check":
       if version != "1" { describeShortcuts() }
       guard sources.dropFirst().allSatisfy({ name in

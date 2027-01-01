@@ -30,15 +30,40 @@ final class PreviewCaps: NSObject {
   }
 
   private(set) var generation: UInt64 = 0
+  weak var awaitingSelection: InputController?
 
   var selected: String? {
     TISCopyCurrentKeyboardInputSource()?.takeRetainedValue().identifier
   }
 
-  var visibleMode: String? {
-    guard !IsSecureEventInputEnabled(), let id = selected, id != Self.abc, handles(id)
-    else { return nil }
-    return id
+  // Use one retained source for both properties. An unavailable TIS record
+  // is inconclusive, while secure input and known native sources bypass IMK.
+  var inputSelection: (mode: String?, bypass: Bool) {
+    guard !IsSecureEventInputEnabled() else { return (nil, true) }
+    guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue()
+    else { return (nil, false) }
+    let id = source.identifier
+    let mode = Self.visibleMode(
+      source: id, mode: source.property(forKey: kTISPropertyInputModeID as String) as? String)
+    let foreign =
+      !id.isEmpty && id != GureumInputSource.han2.rawValue
+      && id != GureumInputSource.qwerty.rawValue && id != Self.parent
+    return (mode, foreign)
+  }
+
+  private static let parent = "org.youknowone.inputmethod.Gureum.preview"
+  var visibleMode: String? { inputSelection.mode }
+
+  static func visibleMode(source: String, mode: String?) -> String? {
+    let en = GureumInputSource.qwerty.rawValue
+    let ko = GureumInputSource.han2.rawValue
+    if source == parent {
+      return mode == ko || mode == en ? mode : nil
+    }
+    guard source == en || source == ko else { return nil }
+    // Never infer a mode from an underlying ABC layout or a foreign IME.
+    if mode == en || mode == ko, source != mode { return nil }
+    return source
   }
 
   private func source(_ layout: GureumInputSource) -> TISInputSource? {
@@ -99,11 +124,17 @@ final class PreviewCaps: NSObject {
   }
 
   @objc private func focusChanged(_ notice: Notification) {
+    awaitingSelection?.endSelection()
     direct.sender.invalidate()
     direct.checkContext()
   }
 
   @objc private func changed(_ notice: Notification) {
+    // TIS may catch up and move again before the first key or IMK report.
+    // This acknowledgement must not change the hardware hold generation.
+    if notice.name.rawValue == kTISNotifySelectedKeyboardInputSourceChanged as String {
+      awaitingSelection?.selectionChanged(visibleMode)
+    }
     direct.checkContext()
     refresh()
   }

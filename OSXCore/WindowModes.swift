@@ -45,7 +45,7 @@ final class WindowModes {
   private weak var unresolved: InputController?
   private var manualChoice: WindowLanguage?
   private var retryAfter: TimeInterval = 0
-  private var restoring = false
+  private(set) var restoring = false
 
   #if GUREUM_PREVIEW
     private var shortcutEntry: (target: FrontWindow, mode: WindowLanguage, deadline: TimeInterval)?
@@ -109,13 +109,16 @@ final class WindowModes {
   }
 
   func leave(_ controller: InputController) {
+    #if GUREUM_PREVIEW
+      controller.endSelection()
+    #endif
     guard owner === controller || unresolved === controller else { return }
     // IMK can replace the controller when moving between fields of the same window.
     owner = nil
     invalidate()
   }
 
-  private func resolve(_ client: IMKTextInput) -> FrontWindow? {
+  func resolve(_ client: IMKTextInput) -> FrontWindow? {
     #if GUREUM_WINDOW_TEST
       return testWindow
     #else
@@ -176,11 +179,36 @@ final class WindowModes {
     else { return }
     let settings = Configuration.shared
     let mode = language == .english ? settings.lastRomanInputMode : settings.lastHangulInputMode
-    guard controller.receiver.composer.inputMode != mode else { return }
-    restoring = true
-    defer { restoring = false }
-    _ = controller.receiver.input(
-      event: .changeLayout(language == .english ? .roman : .hangul, true), client: client)
+    #if GUREUM_PREVIEW
+      // A stale IMK callback may already have put the composer in the
+      // requested language while the menu still shows the opposite layout.
+      // Request it once on entry, never take over a native or secure source.
+      guard let visible = PreviewCaps.shared.visibleMode else {
+        // IMK can activate before the handoff from ABC is visible. Rebind
+        // on the first eligible event without selecting a source here.
+        owner = nil
+        return
+      }
+      if visible == mode {
+        controller.followSelection(mode, client: client)
+        return
+      }
+      guard moved || activation || rebind else { return }
+      restoring = true
+      defer { restoring = false }
+      controller.requestMode(mode, client: client)
+      // selectMode can synchronously re-enter IMK or return before TIS has
+      // changed. Follow only the selection visible in this same binding.
+      if owner === controller, history.active == key, let actual = PreviewCaps.shared.visibleMode {
+        controller.followSelection(actual, client: client)
+      }
+    #else
+      guard controller.receiver.composer.inputMode != mode else { return }
+      restoring = true
+      defer { restoring = false }
+      _ = controller.receiver.input(
+        event: .changeLayout(language == .english ? .roman : .hangul, true), client: client)
+    #endif
   }
 
   func remember(_ mode: String, from controller: InputController) {

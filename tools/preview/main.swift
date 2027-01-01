@@ -126,6 +126,26 @@ extension InputController {
 // starting an IMK server, installing input sources or posting keyboard events.
 if CommandLine.arguments.dropFirst().elementsEqual(["--self-test"]) {
   let id = "org.youknowone.inputmethod.Gureum.preview"
+  let ko = id + ".han2"
+  let en = id + ".qwerty"
+  for layout in [ko, en] {
+    precondition(PreviewCaps.visibleMode(source: layout, mode: layout) == layout)
+    precondition(PreviewCaps.visibleMode(source: layout, mode: nil) == layout)
+    precondition(PreviewCaps.visibleMode(source: id, mode: layout) == layout)
+    precondition(PreviewCaps.visibleMode(source: PreviewCaps.abc, mode: layout) == nil)
+    precondition(PreviewCaps.visibleMode(source: "other.inputmethod", mode: layout) == nil)
+  }
+  precondition(PreviewCaps.visibleMode(source: id, mode: nil) == nil)
+  precondition(PreviewCaps.visibleMode(source: ko, mode: en) == nil)
+  precondition(PreviewCaps.visibleMode(source: en, mode: ko) == nil)
+  let dict = Bundle.main.object(forInfoDictionaryKey: "ComponentInputModeDict") as? [String: Any]
+  let modes = dict?["tsInputModeListKey"] as? [String: [String: Any]]
+  for (layout, icon) in [(ko, "han2"), (en, "qwerty")] {
+    precondition(modes?[layout]?["TISInputSourceID"] as? String == layout)
+    precondition(modes?[layout]?["tsInputModeMenuIconFileKey"] as? String == icon + ".png")
+    precondition(Bundle.main.url(forResource: icon, withExtension: "png") != nil)
+  }
+  print("Preview TIS identifiers and packaged menu icon mappings OK")
   CapsEdges<Int>.selfTest()
   CapsHold<Int>.selfTest()
   JumpSender.selfTest()

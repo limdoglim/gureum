@@ -54,27 +54,73 @@ public class InputController: IMKInputController {
   private let windowMenu = WindowModeMenu()
 
   #if GUREUM_PREVIEW
-    // selectMode is asynchronous. Keep a local shortcut or window restoration
-    // until TIS catches up, unless a newer hardware shortcut supersedes it.
-    private var pendingSelection: (mode: String, generation: UInt64, until: TimeInterval)?
+    // Only an explicit shortcut can lead TIS. A focus policy is a request to
+    // the system, never authority to type against the displayed layout.
+    private struct PendingSelection {
+      let mode: String
+      let window: FrontWindow
+      let generation: UInt64
+      let until: TimeInterval
+      // When two shortcuts return to the original visible mode, observing
+      // that same mode again need not acknowledge the second request.
+      var waitingForDeparture: Bool
 
-    private func reconcileSelection(_ client: IMKTextInput & IMKUnicodeTextInput) {
-      guard !receiver.inputting, !(receiver.composer.delegate is SearchComposer),
-        let visible = PreviewCaps.shared.visibleMode
-      else { return }
+      func applies(to client: IMKTextInput) -> Bool {
+        generation == PreviewCaps.shared.generation
+          && ProcessInfo.processInfo.systemUptime < until
+          && WindowModes.shared.resolve(client) == window
+      }
+    }
+    private var pendingSelection: PendingSelection?
+
+    func endSelection() {
+      guard pendingSelection != nil else { return }
+      pendingSelection = nil
+      let caps = PreviewCaps.shared
+      if caps.awaitingSelection === self { caps.awaitingSelection = nil }
+    }
+
+    func selectionChanged(_ visible: String?) {
+      guard let pending = pendingSelection else { return }
+      if visible == nil || pending.generation != PreviewCaps.shared.generation {
+        endSelection()
+      } else if visible != pending.mode {
+        pendingSelection?.waitingForDeparture = false
+      } else if !pending.waitingForDeparture {
+        endSelection()
+      }
+    }
+
+    private func reconcileSelection(
+      _ selection: String?, client: IMKTextInput & IMKUnicodeTextInput
+    ) {
+      guard !receiver.inputting, !(receiver.composer.delegate is SearchComposer) else { return }
+      selectionChanged(selection)
+      guard let visible = selection else { return }
       let current = receiver.composer.inputMode
-      if let pending = pendingSelection, pending.mode == current, visible != current,
-        pending.generation == PreviewCaps.shared.generation,
-        ProcessInfo.processInfo.systemUptime < pending.until
+      if let pending = pendingSelection, pending.mode == current,
+        pending.applies(to: client)
       {
         return
       }
-      pendingSelection = nil
-      guard current != visible else { return }
+      endSelection()
+      followSelection(visible, client: client)
+      if current != visible { WindowModes.shared.remember(visible, from: self) }
+    }
+
+    func followSelection(_ mode: String, client: IMKTextInput & IMKUnicodeTextInput) {
+      let composer = receiver.composer
+      guard !receiver.inputting, !(composer.delegate is SearchComposer) else { return }
       // Use the IMK mode-change path to finish any preedit exactly once.
       // The system already selected this source. Never toggle or replay a key.
-      receiver.setValue(visible, forTag: kTextServiceInputModePropertyTag, client: client)
-      WindowModes.shared.remember(visible, from: self)
+      if composer.inputMode != mode {
+        receiver.setValue(mode, forTag: kTextServiceInputModePropertyTag, client: client)
+      } else if mode == GureumInputSource.han2.rawValue, composer.delegate is RomanComposer {
+        composer.delegate = composer.hangulComposer
+      } else if mode == GureumInputSource.qwerty.rawValue, composer.delegate is HangulComposer {
+        receiver.commitComposition(client)
+        composer.delegate = composer.romanComposer
+      }
     }
   #endif
 
@@ -82,17 +128,29 @@ public class InputController: IMKInputController {
     WindowModes.shared.remember(mode, from: self)
     transitions.requested(mode, at: ProcessInfo.processInfo.systemUptime)
     #if GUREUM_PREVIEW
-      pendingSelection = (
-        mode, PreviewCaps.shared.generation,
-        ProcessInfo.processInfo.systemUptime + LayoutTransitions.acknowledgementWindow
-      )
+      let caps = PreviewCaps.shared
+      let overlapping = pendingSelection?.applies(to: client) == true
+      endSelection()
+      if !WindowModes.shared.restoring, let visible = caps.visibleMode,
+        let window = WindowModes.shared.resolve(client)
+      {
+        caps.awaitingSelection?.endSelection()
+        pendingSelection = PendingSelection(
+          mode: mode, window: window, generation: caps.generation,
+          until: ProcessInfo.processInfo.systemUptime + LayoutTransitions.acknowledgementWindow,
+          waitingForDeparture: overlapping && visible == mode)
+        caps.awaitingSelection = self
+      }
     #endif
     client.selectMode(mode)
+    #if GUREUM_PREVIEW
+      if pendingSelection?.mode == mode { selectionChanged(caps.visibleMode) }
+    #endif
   }
 
   func resetForWindowChange() {
     #if GUREUM_PREVIEW
-      pendingSelection = nil
+      endSelection()
     #endif
     transitions.reset()
     lastFlags = []
@@ -170,6 +228,12 @@ extension InputController {  // IMKServerInputHandleEvent
     let client = asClient(sender)
 
     if event.type == .keyDown || event.type == .flagsChanged {
+      #if GUREUM_PREVIEW
+        if event.type == .flagsChanged && PreviewCaps.shared.inputSelection.bypass {
+          endSelection()
+          return false
+        }
+      #endif
       WindowModes.shared.prepare(
         self, client: client, activation: false, modifierOnly: event.type == .flagsChanged)
       if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) {
@@ -182,12 +246,17 @@ extension InputController {  // IMKServerInputHandleEvent
         return false
       }
       #if GUREUM_PREVIEW
+        let selection = PreviewCaps.shared.inputSelection
+        if selection.bypass {
+          endSelection()
+          return false
+        }
         var typingFlags = event.modifierFlags
         // A native Caps Lock action may precede the raw key-up by a few frames.
         if let locked = PreviewCaps.shared.inputBegan() {
           if locked { typingFlags.insert(.capsLock) } else { typingFlags.remove(.capsLock) }
         }
-        reconcileSelection(client)
+        reconcileSelection(selection.mode, client: client)
       #else
         let typingFlags = event.modifierFlags
       #endif
@@ -298,6 +367,14 @@ extension InputController {  // IMKStateSetting
   public override func setValue(_ value: Any, forTag tag: Int, client sender: Any) {
     let client = asClient(sender)
     #if GUREUM_PREVIEW
+      if tag == kTextServiceInputModePropertyTag, pendingSelection != nil {
+        selectionChanged(PreviewCaps.shared.visibleMode)
+        if let pending = pendingSelection, let mode = value as? String,
+          mode != pending.mode, pending.applies(to: client)
+        {
+          return
+        }
+      }
       // A delayed report of the previous source must not commit the first
       // jamo if TIS still agrees with the active Hangul composition.
       if tag == kTextServiceInputModePropertyTag, let mode = value as? String,

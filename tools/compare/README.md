@@ -65,3 +65,48 @@ GUREUM_TEST_SELECTION=1 bash tools/compare/build.sh "$work" after-hold "$PWD/OSX
 ### 창별 복원 시험에서 창 번호 구분하기
 
 `"$work/after" --windows`를 실행하면 첫 세 창의 실제 `NSWindow.windowNumber`를 표시한다. 세 번호가 모두 0인 격리 환경에서는 같은 앱의 창 두 개를 구분할 수 없다. 이 환경에서 두 버전 모두 340/400이었고, `"$work/after" --windows-synthetic`로 각 창에 별도의 시험 번호를 지정하면 두 버전 모두 400/400이었다. 이 대조 시험은 창별 정책만 검증한다. 실제 창 식별은 서로 다른 유효한 창 번호가 표시되는 환경에서 별도로 확인한다.
+
+## 미리보기 9 이후 첫 입력 비교
+
+2027-01-01에 Apple Silicon, macOS 27.3.1에서 `ec0d2cb`의 코어와 이 변경을 같은 시험 코드로 빌드했다. 위 미리보기 5~7의 수치는 당시 시험 묶음의 기록이다. 아래 시험에는 추가한 시나리오와 입력 소스 응답 모의가 포함된다.
+
+### 재현 순서
+
+1. 두벌식에서 Shift + Space로 쿼티를 요청한다. 모의 TIS와 IMK의 `setValue`가 모두 쿼티를 보고하도록 한다.
+2. 150ms 이내에 모의 문서 복원으로 TIS만 두벌식으로 바꾼다. 물리 Caps Lock 전환 횟수는 그대로 둔다.
+3. 첫 키부터 `gks`와 공백을 입력한다. `ack-document-on`의 첫 `g`에서 기존 코어는 두벌식 ID를 읽고도 `RomanComposer`를 유지해 `gks`가 남았다. 수정본은 `HangulComposer`로 ‘ㅎ’을 조합하고 ‘한’을 확정했다. 두 버전의 기대 결과 통과 횟수는 각각 0/30, 30/30이다.
+4. 복원 단계를 생략한 `ack-document-off`는 두 버전 모두 30/30회 영문을 유지했다. 반대로 두벌식 선택 직후 쿼티로 돌아오는 `ack-reverse`는 0/30에서 30/30으로 바뀌었다.
+
+이전 코어는 단축키나 창 복원 요청이 이미 반영돼도 다음 키까지 대기를 유지할 수 있었다. 수정본은 명시적 단축키의 대기를 같은 창과 같은 전환 세대로 한정하고 TIS 반영, 포커스 이탈, 외부 입력 소스 또는 보안 입력에서 정리한다. 첫 번째 요청의 응답이 남아 있는 빠른 두 번 전환도 따로 검사한다. 창 복원 시 이미 선택된 모드의 중복 요청을 피하고 실제 선택에 맞춰 조합기를 동기화한다.
+
+### 실행 방법
+
+위의 의존성 준비 단계까지 마친 뒤 저장소 루트에서 실행한다. 각 시나리오의 첫 회에만 모의 자판 ID, 조합기 종류와 합성 결과 분류를 출력한다. 시험 대상 입력기는 설치하지 않는다.
+
+```sh
+mkdir -p "$work/preview9"
+git archive ec0d2cb OSXCore | tar -x -C "$work/preview9"
+GUREUM_TEST_SELECTION=1 bash tools/compare/build.sh "$work" baseline9 "$work/preview9/OSXCore"
+GUREUM_TEST_SELECTION=1 bash tools/compare/build.sh "$work" candidate9 "$PWD/OSXCore"
+"$work/baseline9" --selection || echo '기존 버전의 시나리오별 실패 확인'
+"$work/candidate9" --selection
+for build in baseline9 candidate9; do
+  "$work/$build" --windows-synthetic
+  "$work/$build" --windows
+  "$work/$build" 100
+done
+python3 -B IntegrationTests/InstalledPreview/test_observations.py
+```
+
+| 검사 | 기존 코어 | 수정 코어 |
+| --- | ---: | ---: |
+| 첫 입력·전환 47개 시나리오 × 30회 | 750/1,410 | 1,410/1,410 |
+| 고유한 시험 창 번호와 모의 자판 응답 | 340/400 | 400/400 |
+| 격리 환경의 창 번호가 모두 0인 대조군 | 320/400 | 340/400 |
+| 일반 전환 0·5·10·20·50ms, 양방향 | 1,000/1,000 | 1,000/1,000 |
+| 기존 조합·편집 검사 | 16/16 | 16/16 |
+
+- 실제 `NSTextView`, 입력 이벤트 처리기와 한글 합성기를 사용한다. 창·앱 식별자, 문서 복원 유무에 따른 알림 순서, TIS, Secure Input과 Caps Lock 신호는 모의한다. 고장 상태를 직접 주입하는 조합기 검사도 포함한다. 통과 비율로 일상 사용 중 오류 빈도를 추정할 수 없다.
+- 고유 번호가 없는 대조군은 실제 창 복원을 판정할 수 없다. 수정본의 미통과 60건은 같은 앱의 새 창, 다른 앱에서 복귀, 기존 한글 창 복귀다. 창 전환 시나리오는 출력의 `window-ids`와 `focus-total`을 함께 확인한다.
+- `newKorean`의 새 창과 수동 영문 선택 후 복귀, Jump에서 돌아오는 창 순서, Esc 로마자 전환 켬·끔, 지연 통지, ABC와 보안 입력을 분리한다. 실제 전환이 글자 중간에 일어나면 그 시점부터 새 자판을 따른다. 이미 입력한 문자를 다시 보내지 않는다.
+- 패키지 자체 시험은 입력 소스 ID와 아이콘 파일의 연결을 확인한다. 실제 메뉴 화면이나 장애 발생 시점의 TIS는 확인할 수 없다. 실제 GUI의 소스·모드와 첫 합성 키는 [일회용 설치 시험](../../IntegrationTests/InstalledPreview/README.md)에서 별도로 측정한다. 일반 사용자 계정에서 이 설치 시험을 실행하지 않는다.

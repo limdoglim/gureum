@@ -12,7 +12,13 @@ private final class Editor {
   init(_ window: NSWindow, _ bundle: String, offset: CGFloat = 0) {
     self.bundle = bundle
     self.window = window
-    let field = MockInputClient(frame: NSRect(x: 5, y: offset, width: 250, height: 75))
+    let frame = NSRect(x: 5, y: offset, width: 250, height: 75)
+    #if GUREUM_PREVIEW
+      let field = SelectionClient(frame: frame)
+      field.followRequest = true
+    #else
+      let field = MockInputClient(frame: frame)
+    #endif
     view = field
     window.contentView!.addSubview(field)
     im = MockInputController(probe: nil, delegate: field, client: field)
@@ -110,6 +116,9 @@ func windowCases(rounds: Int, syntheticIDs: Bool = false) {
         editor.window.makeKeyAndOrderFront(nil)
         precondition(editor.window.makeFirstResponder(editor.view))
         precondition(editor.window.firstResponder === editor.view)
+        #if GUREUM_PREVIEW
+          PreviewCaps.shared.selected = reported
+        #endif
         editor.report(reported)
         #if CANDIDATE_WINDOWS
           WindowModes.shared.testWindow = unknown ? nil : FrontWindow(
@@ -174,6 +183,9 @@ func windowCases(rounds: Int, syntheticIDs: Bool = false) {
         if round == 0 {
           WindowModeSettings.enabled = true
           WindowModes.shared.testWindow = nil
+          #if GUREUM_PREVIEW
+            PreviewCaps.shared.selected = en
+          #endif
           a.report(en)
           a.choose(ko)
           WindowModes.shared.testWindow = FrontWindow(

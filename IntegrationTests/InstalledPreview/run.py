@@ -5,6 +5,8 @@ import subprocess
 import sys
 import time
 
+from observations import Observation, phases, selected
+
 if (os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
         or os.environ.get("GITHUB_ACTIONS") != "true"
         or os.environ.get("GITHUB_REPOSITORY") != "limdoglim/gureum"):
@@ -29,6 +31,15 @@ steps = [
     (chat, 0, "visit", "en", "return-chat"),
     (chat, 1, "visit", "ko", "chat-second-window"),
 ]
+if version == "9":
+    # Move between a newKorean window and a manually switched one without
+    # selecting a source. Skip the usual 250 ms focus wait for these visits.
+    steps += [
+        (editor, 1, "visit-fast", "en", "fast-return-editor"),
+        (chat, 1, "visit-fast", "ko", "fast-return-chat-ko"),
+        (chat, 0, "visit-fast", "en", "fast-return-chat-manual"),
+        (chat, 1, "visit-fast", "ko", "fast-same-app-ko"),
+    ]
 window_count = len(steps)
 # The first two controls in each trial establish the actual source history.
 # Never count a trial started from U.S. or from an unverified previous layout.
@@ -54,6 +65,15 @@ if version != "1":
         (chat, 0, "select-abc", "abc", "abc-after-rapid"),
         (chat, 0, "f19-first", "ko", "rapid-after-en"),
     ]
+if version == "9":
+    # Measure both burst directions independently. A pair alone could pass
+    # when neither switch was handled, so also run the single-switch control.
+    for prior, opposite in (("en", "ko"), ("ko", "en")):
+        for kind, target in (("switch", opposite), ("pair", prior)):
+            steps += [
+                (editor, 1, "select-" + prior, prior, f"seed-{kind}-{prior}"),
+                (editor, 1, "f19-" + kind + "-first", target, f"burst-{kind}-{prior}"),
+            ]
 if version == "2":
     # Neither diagnostic contributes to the F19 comparison. Replay exactly the
     # source observed by the GUI before switching to ABC, then separately try
@@ -87,6 +107,7 @@ for num, (name, window, action, expected, label) in enumerate(steps):
     file = root / (name + ".reply")
     keyfile = root / (name + ".keys")
     ackfile = root / (name + ".ack")
+    pending = phases(action)
     for _ in range(300):
         if keyfile.exists():
             request = keyfile.read_text()
@@ -94,6 +115,10 @@ for num, (name, window, action, expected, label) in enumerate(steps):
                 seq, target, command, pid, wid, phase = request.split()
                 if f"{seq} {target} {command}" != f"{num} {window} {action}":
                     raise SystemExit("mismatched key request")
+                if (not pending or phase != pending.pop(0)
+                        or pids.setdefault(name, pid) != pid
+                        or ids.setdefault((name, window), wid) != wid):
+                    raise SystemExit("unexpected key phase, process or window")
                 subprocess.run([str(root / "keys"), name, pid, wid, phase], check=True, timeout=15)
                 tmp.write_text(request)
                 tmp.replace(ackfile)
@@ -101,20 +126,31 @@ for num, (name, window, action, expected, label) in enumerate(steps):
             break
         time.sleep(0.05)
     else:
-        print("no reply", label)
-        for ext in (".out", ".err"):
-            log = root / (name + ext)
-            if log.exists():
-                print(log.read_text(errors="replace")[-1200:])
+        print("no reply", label, "pending phases", pending)
         raise SystemExit(3)
-    (seq, pid, wid, initial, before, first, text, marked, leftover,
-     final, live, ready, context, lead) = file.read_text().split()
-    if seq != str(num) or pids.setdefault(name, pid) != pid or ids.setdefault((name, window), wid) != wid:
+    seq, pid, wid, *fields = file.read_text().split()
+    if pending or seq != str(num) or pids.get(name) != pid or ids.get((name, window)) != wid:
         raise SystemExit("unexpected process, window or sequence")
+    sample = Observation(*fields)
+    (initial, before, first, text, marked, leftover, final, live, ready, context, lead) = fields[:11]
     language = "en" if expected == "abc" else expected
     ok = (text == language and first == expected and final == expected
           and marked == ("true" if expected == "ko" else "false")
           and context == expected and leftover == "false" and live == ready == "true")
+    if version == "9":
+        ok = sample.agrees(expected, action)
+        print("tis-trace", label, "focus/before/ingress/first/final (source,mode)",
+              (initial, sample.focus_mode), (before, sample.before_mode),
+              (sample.ingress, sample.ingress_mode), (first, sample.first_mode),
+              (final, sample.final_mode), "contexts", sample.first_context, context,
+              "lead/text", lead, text, "focus-to-key-us", sample.focus_to_key_us)
+        initial = selected(initial, sample.focus_mode)
+        before = selected(before, sample.before_mode)
+        if label.startswith("burst-"):
+            if initial != label.split("-")[-1]:
+                raise SystemExit("invalid burst starting source")
+            print("f19-observation", label, "MATCH" if ok else "MISS", "expected", expected)
+            continue
     if num >= window_count:
         if label.startswith("abc-after-"):
             prior = "ko" if label.endswith("-ko") else "en"

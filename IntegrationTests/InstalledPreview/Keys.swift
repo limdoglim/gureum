@@ -37,12 +37,14 @@ struct Keys {
         FrontWindow.number(for: pid) == number, !IsSecureEventInputEnabled()
       else { print("test window no longer active"); exit(12) }
     }
-    let rapid = args[4] == "f19-first"
+    let rapid = ["f19-first", "f19-switch-first", "f19-pair-first"].contains(args[4])
     @discardableResult
     func key(_ code: CGKeyCode, down: Bool, flags: CGEventFlags = []) -> UInt64 {
       guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
       else { exit(13) }
       event.flags = flags
+      // TrialWindow only samples TIS for this tagged synthetic event.
+      if down && code == kVK_ANSI_G { event.setIntegerValueField(.eventSourceUserData, value: 0x47524D47) }
       verify()
       let stamp = DispatchTime.now().uptimeNanoseconds
       event.post(tap: .cghidEventTap)
@@ -65,17 +67,21 @@ struct Keys {
       key(CGKeyCode(kVK_Control), down: true, flags: control)
       stroke(CGKeyCode(kVK_Space), flags: control)
       key(CGKeyCode(kVK_Control), down: false)
-    case "f19", "f19-first":
+    case "f19", "f19-first", "f19-switch-first", "f19-pair-first":
       // Same Caps Lock -> F19 output in both versions. No Karabiner in CI.
+      let previous = args[4] == "f19-pair-first"
+        ? key(CGKeyCode(kVK_F19), down: true, flags: .maskSecondaryFn) : nil
+      if previous != nil { key(CGKeyCode(kVK_F19), down: false, flags: .maskSecondaryFn) }
       let pressed = key(CGKeyCode(kVK_F19), down: true, flags: .maskSecondaryFn)
       key(CGKeyCode(kVK_F19), down: false, flags: .maskSecondaryFn)
       if rapid {
         // No round trip to the driver between switching and sending "g".
         let first = key(CGKeyCode(kVK_ANSI_G), down: true)
         key(CGKeyCode(kVK_ANSI_G), down: false)
-        print("abc-gap-us", args[4], (first - pressed) / 1000)
+        if let previous { print("inter-f19-us", (pressed - previous) / 1000) }
+        print("f19-first-gap-us", args[4], (first - pressed) / 1000)
       }
-    case "first": stroke(5)
+    case "first": stroke(CGKeyCode(kVK_ANSI_G))
     case "finish": stroke(40); stroke(1)
     case "commit": stroke(49)
     default: exit(14)
