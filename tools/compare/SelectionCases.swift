@@ -10,6 +10,17 @@ extension SelectionObserver {
 }
 extension InputController: SelectionObserver {}
 
+// Earlier revisions wait for the first IMK callback and do no early selection.
+private protocol FocusStaging {
+  func selectionNotice(_ visible: String?)
+  func stageFocus(_ key: FrontWindow, from previous: String, generation: UInt64) -> Bool
+}
+extension FocusStaging {
+  func selectionNotice(_ visible: String?) {}
+  func stageFocus(_ key: FrontWindow, from previous: String, generation: UInt64) -> Bool { false }
+}
+extension WindowModes: FocusStaging {}
+
 // Replace only the system selection and Caps Lock notification boundary.
 final class PreviewCaps {
   static let shared = PreviewCaps()
@@ -27,6 +38,20 @@ final class PreviewCaps {
     return selected
   }
   var generation: UInt64 = 0
+  var holdingCaps = false
+  var denyPreselection = false
+  var deferredPreselection = false
+  var preselectionRequests: [String] = []
+  func preselect(_ mode: String, from previous: String, window: FrontWindow) -> Bool {
+    guard previous == visibleMode, window == WindowModes.shared.testWindow,
+      mode == GureumInputSource.han2.rawValue || mode == GureumInputSource.qwerty.rawValue
+    else { return false }
+    preselectionRequests.append(mode)
+    guard !denyPreselection else { return false }
+    if !deferredPreselection { selected = mode }
+    return true
+  }
+
   func selectWindowMode(
     _ mode: String, from previous: String, window: FrontWindow, client: IMKTextInput
   ) {
@@ -180,6 +205,15 @@ private func focusSelectionCases() -> Bool {
     "escape-roman-on", "escape-roman-off", "codex-from-abc",
     "first-bind-en", "first-bind-ko", "first-bind-denied",
     "focus-bind-en", "focus-bind-ko", "focus-override-en", "focus-override-ko",
+    "stage-en", "stage-ko", "stage-return", "stage-manual", "stage-already",
+    "stage-denied", "stage-secure", "stage-abc", "stage-foreign", "stage-holding",
+    "stage-shortcut", "stage-generation", "stage-source", "stage-unfocused", "stage-zero",
+    "stage-pid", "stage-bundle", "stage-same", "stage-jump", "stage-disabled", "stage-global-off",
+    "stage-preedit", "stage-pending",
+    "stage-burst", "stage-burst-once", "stage-burst-generation", "stage-burst-foreign",
+    "focus-burst-en", "focus-burst-ko",
+    "stage-deferred-first", "stage-deferred-confirmed", "stage-deferred-manual",
+    "stage-unbound-return",
   ]
   let caps = PreviewCaps.shared
   let modes = WindowModes.shared
@@ -189,12 +223,19 @@ private func focusSelectionCases() -> Bool {
       autoreleasepool {
         let codex = "com.openai.codex"
         let kakao = "com.kakao.KakaoTalkMac"
-        let app =
-          scenario.hasPrefix("codex") ? codex : (scenario == "kakao-new" ? kakao : "test.editor")
-        WindowModeSettings.enabled = scenario != "ack-no-rules"
+        let app: String
+        switch scenario {
+        case "stage-jump": app = "com.p5sys.jump.mac.viewer"
+        case "stage-ko": app = "test.korean"
+        case "kakao-new": app = kakao
+        default: app = scenario.hasPrefix("codex") ? codex : "test.editor"
+        }
+        WindowModeSettings.enabled = scenario != "ack-no-rules" && scenario != "stage-global-off"
         for id in [codex, kakao] { WindowModeSettings.setRule(.newKorean, for: id) }
+        if scenario == "stage-ko" { WindowModeSettings.setRule(.newKorean, for: app) }
         WindowModeSettings.setRule(
-          scenario == "disabled-window" ? .disabled : .standard, for: "test.editor")
+          ["disabled-window", "stage-disabled"].contains(scenario) ? .disabled : .standard,
+          for: "test.editor")
         let window = FrontWindow(bundle: app, pid: getpid(), id: 10)
         let other = FrontWindow(bundle: app, pid: getpid(), id: 11)
         let view = SelectionClient(frame: NSRect(x: 0, y: 0, width: 300, height: 90))
@@ -238,7 +279,7 @@ private func focusSelectionCases() -> Bool {
         report(scenario == "codex-stale-composer" ? ko : en)
         activate(window)
         sample("focus")
-        let initial = app == codex || app == kakao ? ko : en
+        let initial = app == codex || app == kakao || scenario == "stage-ko" ? ko : en
         let focusOK =
           handoff
           ? caps.selected == "com.apple.keylayout.ABC" && view.requests.isEmpty
@@ -247,12 +288,151 @@ private func focusSelectionCases() -> Bool {
         view.followRequest = handoff
         var expected = ko
         var boundaryOK = true
+        let staging = scenario.hasPrefix("stage-")
+        if staging {
+          caps.preselectionRequests.removeAll()
+          view.requests.removeAll()
+        }
+        defer {
+          if staging {
+            caps.denyPreselection = false
+            caps.deferredPreselection = false
+            caps.holdingCaps = false
+            caps.secure = false
+            caps.awaitingSelection = nil
+            modes.cancelShortcutEntry()
+          }
+        }
         if initial == en {
           // Consume the first-key focus check without changing the language.
           key(.ansiA, "a")
           view.string = ""
         }
         switch scenario {
+        case _ where staging:
+          // Deliberately leave A's IMK client unbound while B comes to the
+          // front. Only the source may change before the first key arrives.
+          let origin = scenario == "stage-already" || initial == ko ? en : ko
+          caps.selected = origin
+          report(origin)
+          modes.remember(origin, from: im)
+          let preedit = scenario == "stage-preedit"
+          if preedit {
+            key(.ansiG, "g")
+          } else {
+            modes.leave(im)
+          }
+          var candidate = other
+          var previous = origin
+          let generation = caps.generation
+          switch scenario {
+          case _ where scenario.hasPrefix("stage-deferred-"): caps.deferredPreselection = true
+          case "stage-denied": caps.denyPreselection = true
+          case "stage-secure": caps.secure = true
+          case "stage-abc": caps.selected = "com.apple.keylayout.ABC"
+          case "stage-foreign": caps.selected = "test.other.inputmethod"
+          case "stage-holding": caps.holdingCaps = true
+          case "stage-pending": caps.awaitingSelection = im
+          case "stage-shortcut": modes.beginShortcutEntry(other, mode: .korean)
+          case "stage-generation": caps.generation &+= 1
+          case "stage-source": previous = en
+          case "stage-same": candidate = window
+          case "stage-zero": candidate = FrontWindow(bundle: app, pid: getpid(), id: 0)
+          case "stage-pid": candidate = FrontWindow(bundle: app, pid: getpid() + 1, id: 11)
+          case "stage-bundle":
+            candidate = FrontWindow(bundle: "test.unrelated", pid: getpid(), id: 11)
+          default: break
+          }
+          modes.testWindow = scenario == "stage-unfocused" ? window : candidate
+          let before = caps.selected
+          let staged = modes.stageFocus(candidate, from: previous, generation: generation)
+          sample("focus-b")
+          boundaryOK =
+            matches(origin) && view.requests.isEmpty
+            && (preedit ? view.hasMarkedText() && view.string == "ㅎ" : view.string.isEmpty)
+          switch scenario {
+          case "stage-unbound-return":
+            // A document may receive its first activation callback only on
+            // departure, while TIS already shows the next window's mode.
+            boundaryOK = boundaryOK && staged && caps.visibleMode == initial
+            caps.selected = origin
+            view.directSelection = true
+            activate(other)
+            modes.leave(im)
+            caps.selected = origin
+            activate(window)
+            modes.leave(im)
+            modes.testWindow = other
+            let again = modes.stageFocus(other, from: origin, generation: generation)
+            boundaryOK =
+              boundaryOK && again && caps.visibleMode == initial
+              && view.requests == [initial]
+            view.requests.removeAll()
+            expected = initial
+          case _ where scenario.hasPrefix("stage-deferred-"):
+            boundaryOK =
+              boundaryOK && staged && caps.visibleMode == origin
+              && caps.preselectionRequests == [initial]
+            expected = initial
+            view.directSelection = true
+            if scenario != "stage-deferred-first" {
+              caps.selected = initial
+              modes.selectionNotice(initial)
+              if scenario == "stage-deferred-manual" {
+                caps.selected = origin
+                expected = origin
+              }
+            }
+          case "stage-en", "stage-ko", "stage-return", "stage-manual", "stage-already",
+            "stage-burst", "stage-burst-once", "stage-burst-generation", "stage-burst-foreign":
+            let requests = origin == initial ? [] : [initial]
+            boundaryOK =
+              boundaryOK && staged && caps.visibleMode == initial
+              && caps.preselectionRequests == requests
+            expected = initial
+            if scenario == "stage-return" {
+              modes.testWindow = window
+              let returned = modes.stageFocus(window, from: initial, generation: generation)
+              boundaryOK =
+                boundaryOK && returned && caps.visibleMode == origin
+                && caps.preselectionRequests == [initial, origin]
+              expected = origin
+            } else if scenario == "stage-manual" {
+              caps.selected = origin
+              expected = origin
+            } else if scenario.hasPrefix("stage-burst") {
+              caps.selected = origin
+              modes.selectionNotice(origin)
+              let cancel = ["stage-burst-generation", "stage-burst-foreign"].contains(scenario)
+              if scenario == "stage-burst-generation" { caps.generation &+= 1 }
+              if scenario == "stage-burst-foreign" { modes.selectionNotice(nil) }
+              let corrected = modes.stageFocus(other, from: origin, generation: generation)
+              boundaryOK =
+                boundaryOK && corrected != cancel
+                && caps.preselectionRequests == (cancel ? [initial] : [initial, initial])
+              if cancel { expected = origin }
+              if scenario == "stage-burst-once" {
+                caps.selected = origin
+                modes.selectionNotice(origin)
+                let repeated = modes.stageFocus(other, from: origin, generation: generation)
+                boundaryOK = boundaryOK && !repeated && caps.preselectionRequests.count == 2
+                expected = origin
+              }
+            }
+          default:
+            // Guard checks stop here. A normal first-key restoration would
+            // mask a spurious preselection or a missed boundary.
+            let requests = scenario == "stage-denied" ? [initial] : []
+            let ok =
+              focusOK && boundaryOK && !staged && before == caps.selected
+              && caps.preselectionRequests == requests
+            if preedit {
+              im.commitComposition(view)
+              modes.leave(im)
+            }
+            results[scenario, default: 0] += ok ? 1 : 0
+            return
+          }
         case "ack-document-on", "ack-document-off", "ack-no-rules", "sync-select",
           "notification-only":
           caps.selected = ko
@@ -380,7 +560,8 @@ private func focusSelectionCases() -> Bool {
           composer.delegate = composer.hangulComposer
           expected = en
         case "first-bind-en", "first-bind-ko", "first-bind-denied",
-          "focus-bind-en", "focus-bind-ko", "focus-override-en", "focus-override-ko":
+          "focus-bind-en", "focus-bind-ko", "focus-override-en", "focus-override-ko",
+          "focus-burst-en", "focus-burst-ko":
           // The initial focus sample above belongs to A. Measure B separately
           // before its first key, with and without an IMK activation callback.
           let korean = scenario.hasSuffix("-ko")
@@ -401,6 +582,12 @@ private func focusSelectionCases() -> Bool {
             boundaryOK = caps.visibleMode == origin && view.requests.isEmpty
           }
           sample("focus-b")
+          if scenario.hasPrefix("focus-burst") {
+            caps.selected = origin
+            modes.selectionNotice(origin)
+            let recovered = modes.stageFocus(other, from: origin, generation: caps.generation)
+            boundaryOK = boundaryOK && recovered && caps.visibleMode == target
+          }
           if scenario.hasPrefix("focus-override-") {
             // A system restore and a manual choice can look identical here.
             // Do not claim a rule hit when following the newer visible source.
@@ -458,8 +645,12 @@ private func focusSelectionCases() -> Bool {
           key(.ansiG, "g")
           boundaryOK = boundaryOK && matches(en) && view.string == "한 g" && !view.hasMarkedText()
         }
+        // Only a key that beats the asynchronous selection must make one
+        // synchronous IMK request. Confirmed entries must not request twice.
+        let fallback: [String] = scenario == "stage-deferred-first" ? [initial] : []
         let ok =
           focusOK && firstOK && outputOK && synced && boundaryOK
+          && (!staging || view.requests == fallback)
           && WindowModeSettings.rule(for: codex) == .newKorean
           && WindowModeSettings.rule(for: kakao) == .newKorean
         results[scenario, default: 0] += ok ? 1 : 0

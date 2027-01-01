@@ -21,6 +21,10 @@ final class PreviewCaps: NSObject {
   private var hotKey: EventHotKeyRef?
   private(set) var warning: String?
   private let direct = DirectCaps()
+  var holdingCaps: Bool { held || direct.holdingCaps }
+  private var focusEpoch: UInt64 = 0
+  private var focusTimer: Timer?
+  private var selectionTask: Process?
   var senderStatus: String { direct.sender.status(direct: direct.state) }
   private var directEnabled: Bool { Configuration.shared.bool(forKey: "PreviewDirectCaps") }
   private var enabled: Bool { !directEnabled && Configuration.shared.bool(forKey: Self.preference) }
@@ -81,15 +85,72 @@ final class PreviewCaps: NSObject {
   func selectWindowMode(
     _ mode: String, from previous: String, window: FrontWindow, client: IMKTextInput
   ) {
+    guard client.bundleIdentifier() == window.bundle else { return }
     guard mode != previous, let layout = GureumInputSource(rawValue: mode),
       layout == .han2 || layout == .qwerty, let target = source(layout),
-      client.bundleIdentifier() == window.bundle,
-      FrontWindow.current(for: window.bundle) == window,
-      visibleMode == previous
+      FrontWindow.current(for: window.bundle) == window, visibleMode == previous
     else { return }
-    // This is not a physical toggle. Do not change the Caps Lock generation
-    // or enqueue a second request if macOS declines. The caller checks TIS.
     _ = TISSelectInputSource(target)
+  }
+
+  // Used without an IMK client only after the same foreground window has
+  // been observed twice. No cross-process editor calls, keystrokes or AX.
+  func preselect(_ mode: String, from previous: String, window: FrontWindow) -> Bool {
+    let en = GureumInputSource.qwerty.rawValue
+    let ko = GureumInputSource.han2.rawValue
+    guard (previous == ko && mode == en) || (previous == en && mode == ko),
+      selectionTask?.isRunning != true, FrontWindow.current(for: window.bundle) == window,
+      visibleMode == previous, !holdingCaps
+    else { return false }
+    let task = Process()
+    task.executableURL = Bundle.main.bundleURL.appendingPathComponent(
+      "Contents/Helpers/GureumFocus")
+    task.arguments = [
+      String(window.pid), String(window.id), previous == en ? "en" : "ko",
+      String(ProcessInfo.processInfo.systemUptime),
+      String(CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)),
+      String(CGEventSource.counterForEventType(.combinedSessionState, eventType: .flagsChanged)),
+      String(CGEventSource.counterForEventType(.combinedSessionState, eventType: .leftMouseDown)),
+    ]
+    task.standardInput = FileHandle.nullDevice
+    task.standardOutput = FileHandle.nullDevice
+    task.standardError = FileHandle.nullDevice
+    do {
+      try task.run()
+      selectionTask = task
+      // Launch is not confirmation. The input method observes the actual TIS
+      // change and can still restore synchronously if the first key wins.
+      return true
+    } catch { return false }
+  }
+
+  private func checkFocus() {
+    guard !holdingCaps, WindowModeSettings.enabled, let previous = visibleMode,
+      let app = NSWorkspace.shared.frontmostApplication,
+      let bundle = app.bundleIdentifier, bundle != JumpSender.viewer,
+      let key = FrontWindow.current(for: bundle), key.pid == app.processIdentifier,
+      WindowModes.shared.canStage(key)
+    else { return }
+    let epoch = focusEpoch
+    let press = generation
+    // A TIS selection can call back into the input method on its main
+    // dispatch queue. Don't occupy that queue while waiting for the reply.
+    let confirm = Timer(timeInterval: 0.035, repeats: false) { [weak self] _ in
+      guard let self, self.focusEpoch == epoch else { return }
+      WindowModes.shared.stageFocus(key, from: previous, generation: press)
+    }
+    RunLoop.main.add(confirm, forMode: .common)
+  }
+
+  // Per-document restoration can post several notifications for one change.
+  // Let them settle, then verify both the source and the window again.
+  private func focusHint() {
+    focusEpoch &+= 1
+    let epoch = focusEpoch
+    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(22)) { [weak self] in
+      guard let self, self.focusEpoch == epoch else { return }
+      self.checkFocus()
+    }
   }
 
   func start() {
@@ -111,9 +172,24 @@ final class PreviewCaps: NSObject {
       suspensionBehavior: .deliverImmediately)
     direct.update(enabled: directEnabled)
     refresh()
+    // A same-app click or Cmd+` may not activate IMK or send a TIS notice.
+    // Check only after navigation. No event tap, key values or window titles.
+    let timer = Timer(timeInterval: 0.18, repeats: true) { [weak self] _ in
+      guard let self, !IsSecureEventInputEnabled(), WindowModeSettings.enabled,
+        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseUp)
+          < 0.28
+          || CGEventSource.secondsSinceLastEventType(
+            .combinedSessionState, eventType: .flagsChanged) < 0.28
+      else { return }
+      self.checkFocus()
+    }
+    timer.tolerance = 0.04
+    focusTimer = timer
+    RunLoop.main.add(timer, forMode: .common)
   }
 
   @objc private func preferenceChanged(_ notice: Notification) {
+    focusEpoch &+= 1
     // A notification cannot set a preference or switch the input source.
     _ = Configuration.shared.synchronize()
     warning = nil
@@ -146,6 +222,7 @@ final class PreviewCaps: NSObject {
     awaitingSelection?.endSelection()
     direct.sender.invalidate()
     direct.checkContext()
+    focusHint()
   }
 
   @objc private func changed(_ notice: Notification) {
@@ -153,6 +230,8 @@ final class PreviewCaps: NSObject {
     // This acknowledgement must not change the hardware hold generation.
     if notice.name.rawValue == kTISNotifySelectedKeyboardInputSourceChanged as String {
       awaitingSelection?.selectionChanged(visibleMode)
+      WindowModes.shared.selectionNotice(visibleMode)
+      focusHint()
     }
     direct.checkContext()
     refresh()

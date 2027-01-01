@@ -45,6 +45,7 @@ gureum_verify_imk() {
   local imk=$1
   gureum_verify_code "$imk" org.youknowone.inputmethod.Gureum.preview || return 1
   gureum_verify_code "$imk/Contents/Helpers/GureumSettings.app" org.youknowone.Gureum.preview.settings || return 1
+  gureum_verify_code "$imk/Contents/Helpers/GureumFocus" || return 1
   gureum_verify_code "$imk/Contents/Frameworks/Hangul.framework"
 }
 

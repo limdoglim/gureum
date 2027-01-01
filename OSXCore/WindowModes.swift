@@ -37,6 +37,19 @@ final class WindowModes {
   private var history = WindowModePolicy<FrontWindow>()
   private weak var owner: InputController?
   #if GUREUM_WINDOW_PROBE
+    private var trialHistory: [FrontWindow: [String]] = [:]
+    private func trial(_ key: FrontWindow, _ action: String, _ mode: String) {
+      guard key.bundle == "org.gureum.qa.WindowProbe", !IsSecureEventInputEnabled() else { return }
+      if trialHistory[key] == nil && trialHistory.count >= 4 { trialHistory.removeAll() }
+      let m = mode == GureumInputSource.han2.rawValue ? "K" : "E"
+      trialHistory[key] = Array(((trialHistory[key] ?? []) + [action + m]).suffix(12))
+    }
+    func trialSummary(_ key: FrontWindow) -> String? {
+      guard key.bundle == "org.gureum.qa.WindowProbe", !IsSecureEventInputEnabled(),
+        FrontWindow.current(for: key.bundle) == key
+      else { return nil }
+      return trialHistory[key]?.joined(separator: " ")
+    }
     // Only the explicitly built local QA binary answers this test fixture.
     // No input events, client contents or other window identities are exposed.
     func probe(_ key: FrontWindow) -> GureumComposer? {
@@ -60,8 +73,117 @@ final class WindowModes {
 
   #if GUREUM_PREVIEW
     private var shortcutEntry: (target: FrontWindow, mode: WindowLanguage, deadline: TimeInterval)?
+    // A projected selection never makes the previous IMK controller the
+    // owner of the new window. Only prepare() may bind an actual client.
+    private var staged: (key: FrontWindow, mode: String, confirmed: Bool)?
+    // Only a confirmed entry can be displaced by a late document restore.
+    // Allow one correction during the activation burst, never a polling loop
+    // that fights a later user choice.
+    private struct EntrySelection {
+      let key: FrontWindow
+      let mode: String
+      let generation: UInt64
+      let start: TimeInterval
+      var displaced = false
+    }
+    private var entrySelection: EntrySelection?
+
+    func selectionNotice(_ visible: String?) {
+      if let visible, staged?.mode == visible { staged?.confirmed = true }
+      guard let entry = entrySelection else { return }
+      guard let visible, entry.generation == PreviewCaps.shared.generation,
+        ProcessInfo.processInfo.systemUptime - entry.start <= 0.14
+      else {
+        entrySelection = nil
+        return
+      }
+      entrySelection?.displaced = visible != entry.mode
+    }
+
+    private func canSettle(_ key: FrontWindow) -> Bool {
+      guard let entry = entrySelection, entry.key == key, entry.displaced,
+        entry.generation == PreviewCaps.shared.generation,
+        ProcessInfo.processInfo.systemUptime - entry.start <= 0.22
+      else { return false }
+      return true
+    }
+
+    func canStage(_ key: FrontWindow) -> Bool {
+      guard key.pid > 0, key.id != kCGNullWindowID, !key.bundle.isEmpty,
+        key.bundle != "com.p5sys.jump.mac.viewer", !restoring,
+        (staged?.key ?? history.active) != key || canSettle(key), WindowModeSettings.enabled,
+        WindowModeSettings.rule(for: key.bundle) != .disabled
+      else { return false }
+      if let last = history.active {
+        return last.pid == key.pid && last.bundle == key.bundle
+      }
+      // Following app activation, only previously bound windows are known.
+      return history.contains(key)
+    }
+
+    @discardableResult
+    func stageFocus(_ key: FrontWindow, from previous: String, generation: UInt64) -> Bool {
+      let caps = PreviewCaps.shared
+      guard canStage(key), generation == caps.generation, !caps.holdingCaps,
+        caps.visibleMode == previous, caps.awaitingSelection == nil,
+        manualChoice == nil, unresolved == nil
+      else { return false }
+      if let entry = shortcutEntry, entry.target == key,
+        ProcessInfo.processInfo.systemUptime <= entry.deadline
+      {
+        return false
+      }
+      if let receiver = owner?.receiver,
+        receiver.inputting || !receiver.composer.composedString.isEmpty
+          || receiver.composer.delegate is SearchComposer
+      {
+        return false
+      }
+      #if GUREUM_WINDOW_TEST
+        guard testWindow == key else { return false }
+      #else
+        guard FrontWindow.current(for: key.bundle) == key else { return false }
+      #endif
+      var projected = history
+      let rule = WindowModeSettings.rule(for: key.bundle)
+      if staged != nil { projected.blur() }
+      projected.focus(key, app: key.bundle, rule: rule)
+      guard let language = projected.current else { return false }
+      let settings = Configuration.shared
+      let mode = language == .english ? settings.lastRomanInputMode : settings.lastHangulInputMode
+      let correction = canSettle(key)
+      if correction && (mode != entrySelection?.mode || previous == mode) { return false }
+      let started = ProcessInfo.processInfo.systemUptime
+      entrySelection = nil
+      staged = nil
+      restoring = true
+      defer { restoring = false }
+      // TIS can re-enter IMK synchronously. Never retain a stale client or
+      // ask it to select a mode on behalf of the newly frontmost editor.
+      owner = nil
+      invalidate()
+      guard previous == mode || caps.preselect(mode, from: previous, window: key),
+        caps.generation == generation
+      else { return false }
+      #if !GUREUM_WINDOW_TEST
+        guard FrontWindow.current(for: key.bundle) == key else { return false }
+      #endif
+      // Reserve the projected language even when this editor will not bind
+      // IMK until it loses focus. Do not reuse the outgoing controller.
+      history = projected
+      staged = (key, mode, caps.visibleMode == mode)
+      #if GUREUM_WINDOW_PROBE
+        trial(key, "S", mode)
+      #endif
+      if !correction {
+        entrySelection = EntrySelection(
+          key: key, mode: mode, generation: generation, start: started)
+      }
+      return true
+    }
 
     func beginShortcutEntry(_ window: FrontWindow, mode: WindowLanguage) {
+      entrySelection = nil
       shortcutEntry = (window, mode, ProcessInfo.processInfo.systemUptime + 1.0)
       revision &+= 1
     }
@@ -91,6 +213,10 @@ final class WindowModes {
             } else if self.history.active?.pid != pid,
               NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
             {
+              #if GUREUM_PREVIEW
+                self.staged = nil
+                self.entrySelection = nil
+              #endif
               self.history.blur()
               self.owner = nil
             }
@@ -103,6 +229,8 @@ final class WindowModes {
   func reset(app: String? = nil) {
     #if GUREUM_PREVIEW
       cancelShortcutEntry()
+      staged = nil
+      entrySelection = nil
     #endif
     if let app {
       history.discard { _, id in id == app }
@@ -166,8 +294,27 @@ final class WindowModes {
     unresolved = nil
     checkedRevision = revision
     let rule = WindowModeSettings.rule(for: key.bundle)
+    #if GUREUM_PREVIEW
+      let early = staged
+      if !activation && !modifierOnly || entrySelection?.key != key { entrySelection = nil }
+      staged = nil
+      if early != nil { history.blur() }
+    #endif
     let moved = history.active != key
     history.focus(key, app: key.bundle, rule: rule)
+    #if GUREUM_PREVIEW
+      // A manual selection after the preview takes precedence. Do not apply
+      // this to a different window or take over ABC / another input method.
+      if !activation, !modifierOnly, let early, early.key == key, early.confirmed,
+        let visible = PreviewCaps.shared.visibleMode,
+        visible != early.mode
+      {
+        history.remember(visible == GureumInputSource.han2.rawValue ? .korean : .english)
+        #if GUREUM_WINDOW_PROBE
+          trial(key, "M", visible)
+        #endif
+      }
+    #endif
     // A direct toggle while the window list was unavailable takes precedence.
     if let manualChoice { history.remember(manualChoice) }
     manualChoice = nil
@@ -191,6 +338,9 @@ final class WindowModes {
     else { return }
     let settings = Configuration.shared
     let mode = language == .english ? settings.lastRomanInputMode : settings.lastHangulInputMode
+    #if GUREUM_WINDOW_PROBE
+      trial(key, activation ? "A" : modifierOnly ? "F" : "B", mode)
+    #endif
     #if GUREUM_PREVIEW
       // A stale IMK callback may already have put the composer in the
       // requested language while the menu still shows the opposite layout.
@@ -200,6 +350,14 @@ final class WindowModes {
         // on the first eligible event without selecting a source here.
         owner = nil
         return
+      }
+      let generation = PreviewCaps.shared.generation
+      defer {
+        if firstKey, moved, early == nil, owner === controller, history.active == key,
+          generation == PreviewCaps.shared.generation, PreviewCaps.shared.visibleMode == mode
+        {
+          entrySelection = EntrySelection(key: key, mode: mode, generation: generation, start: now)
+        }
       }
       if visible == mode {
         controller.followSelection(mode, client: client)
@@ -231,6 +389,12 @@ final class WindowModes {
     let language: WindowLanguage =
       RomanComposer.ComposerType(inputMode: mode) != nil ? .english : .korean
     if owner === controller {
+      #if GUREUM_PREVIEW
+        entrySelection = nil
+      #endif
+      #if GUREUM_WINDOW_PROBE
+        if let key = history.active { trial(key, "R", mode) }
+      #endif
       history.remember(language)
     } else if unresolved === controller {
       manualChoice = language
@@ -244,6 +408,23 @@ final class WindowModes {
       !restoring, owner === controller,
       let active = history.active, active == resolve(client)
     else { return }
-    remember(mode, from: controller)
+    #if GUREUM_PREVIEW && !GUREUM_WINDOW_TEST
+      // setValue for a departing document can arrive just before the front
+      // window number changes. Commit a menu selection only if it survives
+      // the focus transition. An explicit shortcut is recorded immediately.
+      let epoch = revision
+      let generation = PreviewCaps.shared.generation
+      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(100)) {
+        [weak self, weak controller] in
+        guard let self, let controller, self.revision == epoch, self.owner === controller,
+          self.history.active == active, FrontWindow.current(for: active.bundle) == active,
+          generation == PreviewCaps.shared.generation, PreviewCaps.shared.visibleMode == mode,
+          !self.restoring
+        else { return }
+        self.remember(mode, from: controller)
+      }
+    #else
+      remember(mode, from: controller)
+    #endif
   }
 }

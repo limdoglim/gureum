@@ -9,8 +9,8 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 source "$root/tools/distribution/signing.sh"
 work=$1
 out=$2
-version=1.13.3-preview.12
-build=113.3.12
+version=1.13.3-preview.16
+build=113.3.16
 name=GureumPreview-$version
 mkdir -p "$work" "$out"
 archive="$out/$name-arm64.zip"
@@ -93,6 +93,7 @@ executable=$(plutil -extract CFBundleExecutable raw -o - "$app/Info.plist")
 "$app/MacOS/$executable" --self-test
 "$preview/Contents/Helpers/GureumSettings.app/Contents/MacOS/GureumSettings" --self-test
 "$preview/Contents/MacOS/GureumPreview" --self-test
+"$preview/Contents/Helpers/GureumFocus" --self-test
 "$stage/install-test" "$preview"
 
 ditto -x -k "$stage/developer.zip" "$stage/dev-check"

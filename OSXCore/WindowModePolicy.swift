@@ -27,6 +27,8 @@ struct WindowModePolicy<Key: Hashable> {
     return entries[active]?.language
   }
 
+  func contains(_ key: Key) -> Bool { entries[key] != nil }
+
   /// A second editor inside the current window is not a new window entry.
   @discardableResult
   mutating func focus(_ key: Key, app: String, rule: WindowModeRule) -> WindowLanguage? {

@@ -48,6 +48,7 @@ final class DirectCaps {
   private let listen = kIOHIDRequestTypeListenEvent
 
   private var activeDevice: ObjectIdentifier?
+  var holdingCaps: Bool { activeDevice != nil }
   private var hold: CapsHold<FrontWindow>?
   let sender = JumpSender()
   private var remote: JumpGesture?

@@ -2,8 +2,8 @@ import AppKit
 import InputMethodKit
 
 // Keep these in the executable even if its bundle has already been replaced.
-private let previewVersion = "1.13.3-preview.12"
-private let previewBuild = "113.3.12"
+private let previewVersion = "1.13.3-preview.16"
+private let previewBuild = "113.3.16"
 
 // InputMethodKit dispatches menu selectors to the active input controller.
 // Keep the menu in sync even if a client asks for a new copy between events.
@@ -41,10 +41,15 @@ private final class PreviewDelegate: NSObject, NSApplicationDelegate, GureumAppl
     @objc private func replyToProbe(_ note: Notification) {
       guard let nonce = note.object as? String, UUID(uuidString: nonce) != nil,
         let pid = note.userInfo?["pid"] as? Int, let process = pid_t(exactly: pid), process > 0,
-        let number = note.userInfo?["window"] as? Int, let id = CGWindowID(exactly: number),
-        let composer = WindowModes.shared.probe(
-          FrontWindow(bundle: "org.gureum.qa.WindowProbe", pid: process, id: id))
+        let number = note.userInfo?["window"] as? Int, let id = CGWindowID(exactly: number), id > 0
       else { return }
+      let key = FrontWindow(bundle: "org.gureum.qa.WindowProbe", pid: process, id: id)
+      if let trace = WindowModes.shared.trialSummary(key) {
+        DistributedNotificationCenter.default().postNotificationName(
+          Notification.Name("org.youknowone.Gureum.preview.ProbeTrace"), object: nonce,
+          userInfo: ["window": number, "trace": trace], deliverImmediately: true)
+      }
+      guard let composer = WindowModes.shared.probe(key) else { return }
       func mode(_ id: String?) -> String {
         if id == GureumInputSource.han2.rawValue { return "ko" }
         if id == GureumInputSource.qwerty.rawValue { return "en" }

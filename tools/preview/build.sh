@@ -52,6 +52,13 @@ xcrun swiftc -swift-version 5 "${extra[@]}" -O -whole-module-optimization -modul
   "$stage"/sources/*.swift "$root/Preferences/TISInputSource+.swift" "$here/CapsHold.swift" "$here/JumpSender.swift" "$here/JumpControl.swift" "$here/DirectCaps.swift" "$here/PreviewCaps.swift" "$here/main.swift" -o "$exe"
 plutil -lint "$contents/Info.plist" "$contents"/Resources/*.lproj/InfoPlist.strings
 gureum_sign_code "$fw"
+mkdir -p "$contents/Helpers"
+xcrun swiftc -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macosx$minimum" \
+  -module-cache-path "$stage/cache" "$here/FocusSelection.swift" \
+  "$root/OSXCore/FrontWindow.swift" "$root/Preferences/TISInputSource+.swift" \
+  -o "$contents/Helpers/GureumFocus"
+gureum_sign_code "$contents/Helpers/GureumFocus"
+"$contents/Helpers/GureumFocus" --self-test
 bash "$root/tools/setup/build.sh" settings "$app" "$contents/Helpers" "$stage/cache"
 gureum_sign_code "$app"
 gureum_verify_imk "$app"

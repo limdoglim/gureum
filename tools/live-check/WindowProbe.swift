@@ -41,6 +41,14 @@ private enum Layout {
 private enum Fixture {
   static let keys = [kVK_ANSI_G, kVK_ANSI_K, kVK_ANSI_S, kVK_Space]
 
+  static func shortcut(from: String, to: String, inserted: Bool) -> String {
+    if inserted { return "input inserted · Clear before g" }
+    if (from == "KO" && to == "EN") || (from == "EN" && to == "KO") {
+      return "switched"
+    }
+    return from == to && (from == "EN" || from == "KO") ? "unchanged" : "unknown"
+  }
+
   static func classify(_ text: String, marked: Bool) -> String {
     switch (text, marked) {
     case ("ㅎ", true), ("ᄒ", true): return "Hangul ㅎ"
@@ -56,6 +64,7 @@ private enum Fixture {
 private enum Probe {
   static let query = Notification.Name("org.youknowone.Gureum.preview.ProbeQuery")
   static let reply = Notification.Name("org.youknowone.Gureum.preview.ProbeReply")
+  static let trace = Notification.Name("org.youknowone.Gureum.preview.ProbeTrace")
 
   static func summary(_ note: Notification, nonce: String, window: Int) -> String? {
     guard note.name == reply, note.object as? String == nonce,
@@ -95,6 +104,7 @@ private enum Probe {
     guard let trial, trial.ready, !event.isARepeat else { return }
     let flags = event.modifierFlags.intersection([.shift, .control, .command, .option])
     if event.keyCode == kVK_Space && flags == .shift {
+      if step == 0 && string.isEmpty && !hasMarkedText() { trial.beforeShortcut() }
       super.keyDown(with: event)
       return
     }
@@ -117,6 +127,7 @@ private enum Probe {
   let imk = NSTextField(labelWithString: "")
   let layers = NSTextField(labelWithString: "")
   let notices = NSTextField(labelWithString: "")
+  let bindings = NSTextField(labelWithString: "")
   let rows = (0..<7).map { _ in NSTextField(labelWithString: "") }
   let name: String
   weak var other: Trial?
@@ -207,6 +218,7 @@ private enum Probe {
     renderReplies()
     label("", 463, size: 10, mono: true, control: layers)
     label("", 481, size: 10, mono: true, control: notices)
+    label("", 497, size: 10, mono: true, control: bindings)
     label("Original source " + original, 512)
     button("Activate trial", #selector(activateTrial), width - 320, 145, 498)
     button("Restore & Quit", #selector(quit), width - 173, 160, 498)
@@ -214,6 +226,9 @@ private enum Probe {
     DistributedNotificationCenter.default().addObserver(
       self, selector: #selector(receive(_:)),
       name: Probe.reply, object: nil, suspensionBehavior: .deliverImmediately)
+    DistributedNotificationCenter.default().addObserver(
+      self, selector: #selector(receive(_:)),
+      name: Probe.trace, object: nil, suspensionBehavior: .deliverImmediately)
     DistributedNotificationCenter.default().addObserver(
       self, selector: #selector(selectionChanged(_:)),
       name: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
@@ -256,6 +271,15 @@ private enum Probe {
   }
 
   @objc private func receive(_ note: Notification) {
+    if note.name == Probe.trace, let pending, ready, pending.step == field.step,
+      note.object as? String == pending.nonce,
+      note.userInfo?["window"] as? Int == window.windowNumber,
+      let trace = note.userInfo?["trace"] as? String, trace.count <= 36,
+      trace.allSatisfy({ "SAFBMRKE ".contains($0) })
+    {
+      bindings.stringValue = "Bindings " + trace
+      return
+    }
     guard let pending, ready, pending.step == field.step,
       let value = Probe.summary(note, nonce: pending.nonce, window: window.windowNumber)
     else { return }
@@ -322,6 +346,7 @@ private enum Probe {
     focusedAt = ProcessInfo.processInfo.systemUptime
     changes.removeAll()
     notices.stringValue = "TIS notices ms —"
+    bindings.stringValue = ""
     snapshot(0)
     snapshot(1)
     request(.focus)
@@ -383,6 +408,21 @@ private enum Probe {
 
   @objc func quit() { NSApp.terminate(nil) }
 
+  // A shortcut may reach the text view as a literal space before the IME
+  // binds. Never silently clear the evidence or count it as a clean trial.
+  func beforeShortcut() {
+    let from = Layout.label(Layout.current()?.identifier)
+    revision += 1
+    let current = revision
+    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(250)) { [weak self] in
+      guard let self, self.ready, self.revision == current, self.field.step == 0 else { return }
+      let to = Layout.label(Layout.current()?.identifier)
+      let result = Fixture.shortcut(
+        from: from, to: to, inserted: !self.field.string.isEmpty || self.field.hasMarkedText())
+      self.status.stringValue = "Shift + Space @250ms · \(from) → \(to) · \(result)"
+    }
+  }
+
   func firstDown() {
     revision += 1
     pending = nil
@@ -443,6 +483,13 @@ private enum Probe {
       precondition(Fixture.classify("한 ", marked: false) == "Hangul 한")
       precondition(Fixture.classify("gks ", marked: false) == "Latin gks")
       precondition(Fixture.classify("gks ", marked: true) == "Other")
+      precondition(Fixture.shortcut(from: "KO", to: "EN", inserted: false) == "switched")
+      precondition(Fixture.shortcut(from: "EN", to: "KO", inserted: false) == "switched")
+      precondition(Fixture.shortcut(from: "EN", to: "EN", inserted: false) == "unchanged")
+      precondition(Fixture.shortcut(from: "-", to: "-", inserted: false) == "unknown")
+      for target in ["EN", "KO"] {
+        precondition(Fixture.shortcut(from: "EN", to: target, inserted: true).hasPrefix("input"))
+      }
       let valid = Notification(
         name: Probe.reply, object: "sample",
         userInfo: ["delegate": "Hangul", "mode": "ko", "tis": "ko", "window": 23])
