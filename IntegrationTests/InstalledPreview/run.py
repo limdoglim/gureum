@@ -13,7 +13,7 @@ if (os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
     raise SystemExit("hosted Mac required")
 root = Path(sys.argv[1]).resolve()
 version = sys.argv[2]
-if (version not in ("1", "2", "3", "4", "5", "6", "7", "8", "9") or version != os.environ.get("VERSION")
+if (version not in ("1", "2", "3", "4", "5", "6", "7", "8", "9", "10") or version != os.environ.get("VERSION")
         or root.parent != Path("/tmp").resolve() or not root.name.startswith("gureum-installed.")):
     raise SystemExit("wrong preview or temporary test root")
 editor, chat = "SessionEditor", "SessionChat"
@@ -31,7 +31,7 @@ steps = [
     (chat, 0, "visit", "en", "return-chat"),
     (chat, 1, "visit", "ko", "chat-second-window"),
 ]
-if version == "9":
+if version in ("9", "10"):
     # Move between a newKorean window and a manually switched one without
     # selecting a source. Skip the usual 250 ms focus wait for these visits.
     steps += [
@@ -51,7 +51,7 @@ if version != "1":
             (name, index, "select-abc", "abc", "abc-after-" + prior),
             (name, index, "f19", "ko", "entry-after-" + prior),
         ]
-        if version in ("3", "4", "5", "6", "7", "8", "9") and prior == "en":
+        if version in ("3", "4", "5", "6", "7", "8", "9", "10") and prior == "en":
             steps += [
                 (editor, 1, "f19", "en", "caps-to-en"),
                 (editor, 1, "f19", "ko", "caps-to-ko"),
@@ -65,7 +65,7 @@ if version != "1":
         (chat, 0, "select-abc", "abc", "abc-after-rapid"),
         (chat, 0, "f19-first", "ko", "rapid-after-en"),
     ]
-if version == "9":
+if version in ("9", "10"):
     # Measure both burst directions independently. A pair alone could pass
     # when neither switch was handled, so also run the single-switch control.
     for prior, opposite in (("en", "ko"), ("ko", "en")):
@@ -137,7 +137,7 @@ for num, (name, window, action, expected, label) in enumerate(steps):
     ok = (text == language and first == expected and final == expected
           and marked == ("true" if expected == "ko" else "false")
           and context == expected and leftover == "false" and live == ready == "true")
-    if version == "9":
+    if version in ("9", "10"):
         ok = sample.agrees(expected, action)
         print("tis-trace", label, "focus/before/ingress/first/final (source,mode)",
               (initial, sample.focus_mode), (before, sample.before_mode),
@@ -198,7 +198,7 @@ if not control:
     raise SystemExit("IMK positive controls did not pass")
 if not results[1]:
     raise SystemExit("Shift + Space control failed")
-if version in ("2", "3", "4", "5", "6", "7", "8", "9") and not all(results):
+if version in ("2", "3", "4", "5", "6", "7", "8", "9", "10") and not all(results):
     raise SystemExit("candidate missed a window scenario")
 if abc:
     entries = [abc["entry-after-" + prior] for prior in ("en", "ko")]
@@ -206,7 +206,7 @@ if abc:
           "rapid (separate)", abc["rapid-after-en"])
     if version == "2":
         print("replay-history-simulated", version, "Korean entries", replayed_korean, len(histories))
-    if version in ("3", "4", "5", "6", "7", "8", "9"):
+    if version in ("3", "4", "5", "6", "7", "8", "9", "10"):
         extra = [abc[k] for k in ("caps-to-en", "caps-to-ko", "restore-other-en", "restore-caps-ko")]
         print("abc-followup", version, sum(extra), len(extra))
         if not all(entries + extra):

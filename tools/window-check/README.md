@@ -1,5 +1,14 @@
 # 구름 창별 포커스 시험
 
+먼저 창을 띄우지 않고 입력기의 창 번호 조회를 확인할 수 있다. 앞쪽에 있는 대상 창의 번호가 없거나 0, 음수, 소수, 범위 초과인 경우 조회 결과가 비어 있어야 한다. 다른 앱의 창, 투명한 창과 다른 레이어는 건너뛴다.
+
+```sh
+dir=$(mktemp -d /tmp/gureum-window-number.XXXXXXXX)
+swiftc -swift-version 5 OSXCore/WindowModePolicy.swift OSXCore/FrontWindow.swift \
+  tools/window-check/main.swift -o "$dir/window-check"
+"$dir/window-check" --id-tests
+```
+
 macOS 14 이상 Apple Silicon Mac에서, 포크의 소스 저장소 루트를 기준으로 실행한다. 일반 사용 중 포커스를 빼앗지 않도록 전용 시험 세션을 권장한다. 실행 프로그램은 자신의 창 세 개를 잠시 보여 주고 닫는다.
 
 ```sh
@@ -28,4 +37,4 @@ bash tools/distribution/package.sh "$work/deps" "$work/out"
 bash tools/window-check/compare.sh "$work/deps" "$work/old/OSXCore"
 ```
 
-`compare.sh`는 위 창 번호 시험에 이어 두 소스 트리의 이벤트 처리기와 한글 합성기를 빌드합니다. 같은 창과 다른 입력 칸을 오가면서 macOS가 특정 모드를 보고하는 상황을 재현합니다. `--windows` 시험은 각 버전에서 20개 조건을 20회씩 반복합니다. 각 입력 결과는 문자열 전체, 최종 자판, 미확정 조합 여부 세 가지가 모두 기대와 일치해야 통과합니다. `previous-focus.tsv`와 `candidate-focus.tsv`에 조건별 결과가 남습니다. 이전 버전은 새 동작에 맞지 않을 수 있으므로 통과를 강제하지 않습니다. 양쪽 엔진에서 기존 16개 항목과 일반 전환 100회도 별도로 확인합니다.
+`compare.sh`는 위 창 번호 시험에 이어 두 소스 트리의 이벤트 처리기와 한글 합성기를 빌드합니다. 같은 창과 다른 입력 칸을 오가면서 macOS가 특정 모드를 보고하는 상황을 재현합니다. `--windows` 시험은 각 버전에서 20개 조건을 20회씩 반복합니다. 각 입력 결과는 문자열 전체, 최종 자판, 미확정 조합 여부 세 가지가 모두 기대와 일치해야 통과합니다. `previous-focus.tsv`와 `candidate-focus.tsv`에 조건별 결과가 남습니다. 이전 버전은 유효한 번호로 400건을 끝낸 경우에만 정책 차이를 허용합니다. 창 번호가 유효하지 않으면 두 버전 모두 `FAILED`와 종료 코드 2로 비교를 중단합니다. 양쪽 엔진에서 기존 16개 항목과 일반 전환 100회도 별도로 확인합니다.

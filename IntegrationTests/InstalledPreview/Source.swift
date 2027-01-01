@@ -140,7 +140,8 @@ struct Source {
     let env = ProcessInfo.processInfo.environment
     guard env["RUNNER_ENVIRONMENT"] == "github-hosted", env["GITHUB_ACTIONS"] == "true",
       env["GITHUB_REPOSITORY"] == "limdoglim/gureum",
-      let version = env["VERSION"], ["1", "2", "3", "4", "5", "6", "7", "8", "9"].contains(version),
+      let version = env["VERSION"],
+      ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"].contains(version),
       CommandLine.arguments.count == 3 else { exit(2) }
     let app = NSApplication.shared
     _ = app.setActivationPolicy(.prohibited)
@@ -160,7 +161,9 @@ struct Source {
       try original.write(to: previous, atomically: true, encoding: .utf8)
       let prefs = UserDefaults(suiteName: suite)!
       prefs.set(["org.gureum.integration.SessionChat": "newKorean"], forKey: "WindowModeRules")
-      if ["3", "4", "5", "6", "7", "8", "9"].contains(version) { prefs.set(true, forKey: "PreviewCapsF19") }
+      if ["3", "4", "5", "6", "7", "8", "9", "10"].contains(version) {
+        prefs.set(true, forKey: "PreviewCapsF19")
+      }
       guard prefs.synchronize() else { exit(2) }
     case "install":
       if version != "1" {

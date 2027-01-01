@@ -3,6 +3,36 @@
 import AppKit
 import CoreGraphics
 
+// Inject just the WindowServer list. No GUI session or live window access.
+private func checkWindowNumbers() -> Bool {
+  let pid: pid_t = 17
+  func row(_ id: NSNumber?, owner: pid_t = 17, layer: Int = 0, alpha: Double = 1) -> [String: Any] {
+    var info: [String: Any] = [
+      kCGWindowOwnerPID as String: owner, kCGWindowLayer as String: layer,
+      kCGWindowAlpha as String: alpha,
+    ]
+    info[kCGWindowNumber as String] = id
+    return info
+  }
+  let behind = row(99)
+  let invalid: [NSNumber?] = [nil, 0, -1, 1.5, NSNumber(value: UInt64(UInt32.max) + 2)]
+  for number in invalid {
+    guard FrontWindow.number(for: pid, in: [row(number), behind]) == nil else { return false }
+  }
+  let skipped = [row(0, owner: 18), row(0, layer: 1), row(0, alpha: 0)]
+  return FrontWindow.number(for: pid, in: skipped + [row(12), behind]) == 12
+    && FrontWindow.number(for: pid, in: [behind, row(12)]) == 99
+    && FrontWindow.number(for: pid, in: skipped) == nil
+    && FrontWindow.number(for: 0, in: [row(1, owner: 0)]) == nil
+}
+
+if CommandLine.arguments.count == 2, ["--id-tests", "--self-test"].contains(CommandLine.arguments[1]) {
+  let valid = checkWindowNumbers()
+  print("window-number-tests", valid ? "PASS" : "FAILED", separator: "\t")
+  if !valid { exit(1) }
+  if CommandLine.arguments[1] == "--id-tests" { exit(0) }
+}
+
 // The observer never activates itself. Only inspect the dedicated test app
 // that launched this process, using the same resolver that the IME uses.
 private let probeID = "org.gureum.window-check"
@@ -31,7 +61,7 @@ private func observeFromChild(_ number: CGWindowID) -> Int32 {
 }
 
 guard Array(CommandLine.arguments.dropFirst()) == ["--self-test"] else {
-  print("Usage: window-check --self-test   (briefly opens three local test windows)")
+  print("Usage: window-check --id-tests (no windows) or --self-test (opens three test windows)")
   exit(2)
 }
 
@@ -83,7 +113,10 @@ private func probe() -> Int32 {
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
     if window.isKeyWindow && app.keyWindow === window { keyCount += 1 }
     check(label + "-responder", accepted && window.firstResponder === view)
-    guard let number = CGWindowID(exactly: window.windowNumber), number != 0 else {
+    let ids = windows.compactMap { CGWindowID(exactly: $0.windowNumber) }
+    guard ids.count == windows.count, Set(ids).count == windows.count, !ids.contains(kCGNullWindowID),
+      let number = CGWindowID(exactly: window.windowNumber)
+    else {
       check(label + "-appkit-number", false)
       return
     }

@@ -116,11 +116,6 @@ struct Guide: View {
   @GuideState private var startSpaceOnAppear = false
   @GuideState private var foreground = true
   @FocusState private var editing: Bool
-  private let ruleNames = [
-    ("standard", "새 창 영문 · 기존 창 복원"), ("newKorean", "새 창 한글 · 기존 창 복원"),
-    ("enterEnglish", "창을 선택할 때마다 영문"), ("enterKorean", "창을 선택할 때마다 한글"),
-    ("disabled", "이 앱에서 자동 전환 끄기"),
-  ]
   private let bundled = FileManager.default.fileExists(atPath: Setup.payload.path)
   init(section: String, target: String) {
     let snapshot = Diagnostics.read()
@@ -187,7 +182,7 @@ struct Guide: View {
           if verified || confirmedApp?.isEqual(app) != true { stale = !verified }
           if verified {
             if retry {
-              hint = "구름 미리보기 9가 실행 중입니다. 다시 시작하지 않아도 됩니다."
+              hint = "구름 미리보기 10이 실행 중입니다. 다시 시작하지 않아도 됩니다."
               error = ""
             }
             confirmedApp = app
@@ -416,7 +411,7 @@ struct Guide: View {
           Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 43, height: 43)
           VStack(alignment: .leading, spacing: 3) {
             Text("구름").font(.title2.bold())
-            Text("미리보기 9").font(.caption).foregroundStyle(.secondary)
+            Text("미리보기 10").font(.caption).foregroundStyle(.secondary)
           }
         }.padding(.bottom, 21)
         ForEach(Page.allCases) { p in
@@ -455,34 +450,28 @@ struct Guide: View {
           .padding(6)
       }.padding(17).frame(width: 185).background(.primary.opacity(0.028))
       Divider()
-      ScrollView {
-        VStack(alignment: .leading, spacing: 16) {
-          if !error.isEmpty || prefs.errorMessage != nil {
-            Label(
-              error.isEmpty ? (prefs.errorMessage ?? "") : error,
-              systemImage: "exclamationmark.triangle.fill"
-            )
-            .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-          }
-          if !hint.isEmpty { Label(hint, systemImage: "info.circle").foregroundStyle(.secondary) }
-          if page != .guide && !ready {
-            HStack {
-              Text(stale ? "설정 도우미에서 구름을 다시 시작하세요." : "설치와 두 자판 등록을 먼저 확인하세요.")
-              Spacer()
-              Button("설정 도우미") { go(.guide) }
-            }.panel()
-          }
-          if access != .normal && page == .guide && caps {
-            recoveryPanel
-          }
-          switch page {
-          case .guide: checklist
-          case .keys: keys
-          case .apps: apps
-          case .test: exercise
-          }
-        }.padding(27).frame(maxWidth: .infinity, alignment: .leading)
-      }.id(page)
+      if page == .apps {
+        VStack(alignment: .leading, spacing: 10) {
+          notices
+          AppRuleList(
+            prefs: prefs, target: $appID, ready: ready, perDocument: d.perDocument == true)
+        }.padding(22)
+      } else {
+        ScrollView {
+          VStack(alignment: .leading, spacing: 16) {
+            notices
+            if access != .normal && page == .guide && caps {
+              recoveryPanel
+            }
+            switch page {
+            case .guide: checklist
+            case .keys: keys
+            case .apps: EmptyView()
+            case .test: exercise
+            }
+          }.padding(27).frame(maxWidth: .infinity, alignment: .leading)
+        }.id(page)
+      }
     }
     .frame(
       minWidth: 765, idealWidth: 805, maxWidth: .infinity, minHeight: 560, idealHeight: 624,
@@ -593,6 +582,24 @@ struct Guide: View {
     }
   }
 
+  @ViewBuilder private var notices: some View {
+    if !error.isEmpty || prefs.errorMessage != nil {
+      Label(
+        error.isEmpty ? (prefs.errorMessage ?? "") : error,
+        systemImage: "exclamationmark.triangle.fill"
+      )
+      .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+    }
+    if !hint.isEmpty { Label(hint, systemImage: "info.circle").foregroundStyle(.secondary) }
+    if page != .guide && !ready {
+      HStack {
+        Text(stale ? "설정 도우미에서 구름을 다시 시작하세요." : "설치와 두 자판 등록을 먼저 확인하세요.")
+        Spacer()
+        Button("설정 도우미") { go(.guide) }
+      }.panel()
+    }
+  }
+
   private func heading(_ title: String, _ sub: String) -> some View {
     VStack(alignment: .leading, spacing: 6) {
       Text(title).font(.system(size: 23, weight: .bold))
@@ -644,7 +651,7 @@ struct Guide: View {
       }
       VStack(alignment: .leading, spacing: 13) {
         row(
-          1, installed ? (stale ? "구름만 다시 시작하세요" : "구름 미리보기 9 설치됨") : "입력기 설치",
+          1, installed ? (stale ? "구름만 다시 시작하세요" : "구름 미리보기 10 설치됨") : "입력기 설치",
           stale
             ? "입력 중인 글자를 확정하세요. 구름 자판은 잠시 ABC로 바뀝니다. 다른 앱은 열린 채로 유지됩니다."
             : installed
@@ -1120,75 +1127,6 @@ struct Guide: View {
     }
   }
 
-  private func appName(_ id: String) -> String {
-    guard !id.isEmpty else { return "기본 동작" }
-    if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
-      return FileManager.default.displayName(atPath: url.path)
-    }
-    return id
-  }
-  private func chooseApp() {
-    let panel = NSOpenPanel()
-    panel.title = "규칙을 적용할 앱 선택"
-    panel.directoryURL = URL(fileURLWithPath: "/Applications")
-    panel.allowedContentTypes = [.application]
-    panel.canChooseDirectories = false
-    panel.allowsMultipleSelection = false
-    if panel.runModal() == .OK, let url = panel.url, let bundle = Bundle(url: url)?.bundleIdentifier
-    {
-      appID = bundle
-    }
-  }
-  private var appChoices: [String] {
-    let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
-      .compactMap { $0.bundleIdentifier }
-    return Set(running + Array(prefs.rules.keys) + [appID]).filter { !$0.isEmpty }
-      .sorted { appName($0).localizedStandardCompare(appName($1)) == .orderedAscending }
-  }
-  private var apps: some View {
-    let rule = prefs.rules[appID] ?? "standard"
-    return VStack(alignment: .leading, spacing: 14) {
-      heading("창과 앱", "기본값은 새 창 영문과 기존 창 복원입니다. 앱별로 다르게 설정할 수 있어요.")
-      PreviewScene(mode: rule == "standard" ? "windows" : rule, enabled: prefs.windows)
-      Toggle(
-        "창별 한영 상태 기억 및 자동 전환",
-        isOn: Binding(
-          get: { prefs.windows },
-          set: { prefs.set("windows", $0) })
-      ).toggleStyle(.switch).font(.headline)
-        .frame(maxWidth: .infinity, alignment: .leading).disabled(!ready).panel()
-      VStack(alignment: .leading, spacing: 12) {
-        HStack {
-          Text("앱별 규칙").font(.headline)
-          Spacer()
-          Button("다른 앱 선택…", action: chooseApp)
-        }
-        Picker("대상 앱", selection: $appID) {
-          Text("앱을 선택하세요").tag("")
-          ForEach(appChoices, id: \.self) { id in
-            Text(appName(id) + (prefs.rules[id] == nil ? "" : "   •")).tag(id)
-          }
-        }
-        Picker("창을 열 때", selection: Binding(get: { rule }, set: { prefs.setRule($0, for: appID) }))
-        {
-          ForEach(ruleNames, id: \.0) { pair in Text(pair.1).tag(pair.0) }
-        }.disabled(appID.isEmpty || !ready || !prefs.windows)
-        if prefs.rules[appID] != nil {
-          Button("이 앱을 기본값으로 복원") { prefs.setRule("standard", for: appID) }.disabled(!ready)
-        }
-        if !prefs.windows { Text("자동 전환을 꺼도 앱별 규칙은 남습니다.").foregroundStyle(.secondary) }
-        Text("규칙은 해당 앱의 다음 창 선택부터 적용됩니다. 같은 창의 탭과 입력 칸은 한영 상태를 공유합니다.")
-          .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary).font(.callout)
-      }.panel()
-      if d.perDocument == true {
-        HStack {
-          Text("macOS의 ‘문서의 입력 소스로 자동으로 전환’이 켜져 있습니다. 창 전환이 겹치면 이 옵션을 꺼 보세요.")
-            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-          Button("키보드 설정") { Setup.openKeyboard() }
-        }
-      }
-    }
-  }
   private var exercise: some View {
     VStack(alignment: .leading, spacing: 16) {
       heading("첫 글자 확인", "기능을 직접 사용해 보고, 전환된 자판과 입력 결과를 함께 확인하세요.")

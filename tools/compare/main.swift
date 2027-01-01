@@ -134,9 +134,10 @@ if CommandLine.arguments.dropFirst().first == "--selection" {
 #endif
 if let mode = CommandLine.arguments.dropFirst().first,
    mode == "--windows" || mode == "--windows-synthetic" {
-  windowCases(rounds: 20, syntheticIDs: mode == "--windows-synthetic")
+  let result = windowCases(rounds: 20, syntheticIDs: mode == "--windows-synthetic")
+  print("window-result", mode, result == .passed ? "PASS" : "FAILED", separator: "\t")
   settings.removePersistentDomain(forName: suite)
-  exit(0)
+  exit(result.rawValue)
 }
 let repeats = Int(CommandLine.arguments.dropFirst().first ?? "1")!
 precondition((1...1000).contains(repeats))

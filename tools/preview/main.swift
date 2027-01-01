@@ -1,6 +1,10 @@
 import AppKit
 import InputMethodKit
 
+// Keep these in the executable even if its bundle has already been replaced.
+private let previewVersion = "1.13.3-preview.10"
+private let previewBuild = "113.3.10"
+
 // InputMethodKit dispatches menu selectors to the active input controller.
 // Keep the menu in sync even if a client asks for a new copy between events.
 private final class PreviewDelegate: NSObject, NSApplicationDelegate, GureumApplicationDelegate {
@@ -21,11 +25,42 @@ private final class PreviewDelegate: NSObject, NSApplicationDelegate, GureumAppl
       name: Notification.Name("org.youknowone.Gureum.preview.SettingsChanged"),
       object: nil, suspensionBehavior: .deliverImmediately)
     PreviewCaps.shared.start()
+    #if GUREUM_WINDOW_PROBE
+      DistributedNotificationCenter.default().addObserver(
+        self, selector: #selector(replyToProbe(_:)),
+        name: Notification.Name("org.youknowone.Gureum.preview.ProbeQuery"),
+        object: nil, suspensionBehavior: .deliverImmediately)
+    #endif
     DistributedNotificationCenter.default().addObserver(
       self, selector: #selector(replyIfReady(_:)),
       name: Notification.Name("org.youknowone.Gureum.preview.CheckReady"),
       object: nil, suspensionBehavior: .deliverImmediately)
   }
+
+  #if GUREUM_WINDOW_PROBE
+    @objc private func replyToProbe(_ note: Notification) {
+      guard let nonce = note.object as? String, UUID(uuidString: nonce) != nil,
+        let pid = note.userInfo?["pid"] as? Int, let process = pid_t(exactly: pid), process > 0,
+        let number = note.userInfo?["window"] as? Int, let id = CGWindowID(exactly: number),
+        let composer = WindowModes.shared.probe(
+          FrontWindow(bundle: "org.gureum.qa.WindowProbe", pid: process, id: id))
+      else { return }
+      func mode(_ id: String?) -> String {
+        if id == GureumInputSource.han2.rawValue { return "ko" }
+        if id == GureumInputSource.qwerty.rawValue { return "en" }
+        return "other"
+      }
+      let delegate =
+        composer.delegate is HangulComposer
+        ? "Hangul" : (composer.delegate is RomanComposer ? "Roman" : "Other")
+      DistributedNotificationCenter.default().postNotificationName(
+        Notification.Name("org.youknowone.Gureum.preview.ProbeReply"), object: nonce,
+        userInfo: [
+          "window": number, "mode": mode(composer.inputMode), "delegate": delegate,
+          "tis": mode(PreviewCaps.shared.visibleMode),
+        ], deliverImmediately: true)
+    }
+  #endif
 
   // The value is built into this executable. A replaced app's Info.plist
   // can already show the new version while the previous IMK is still live.
@@ -34,7 +69,7 @@ private final class PreviewDelegate: NSObject, NSApplicationDelegate, GureumAppl
     DistributedNotificationCenter.default().postNotificationName(
       Notification.Name("org.youknowone.Gureum.preview.Ready"), object: nonce,
       userInfo: [
-        "pid": ProcessInfo.processInfo.processIdentifier, "version": "1.13.3-preview.9",
+        "pid": ProcessInfo.processInfo.processIdentifier, "version": previewVersion,
         "directCaps": PreviewCaps.shared.directStatus(),
         "capsLatch": PreviewCaps.shared.lockStatus,
         "jumpSender": PreviewCaps.shared.senderStatus,
@@ -93,7 +128,7 @@ extension InputController {
     ).first(where: { app in
       guard let url = app.bundleURL, let bundle = Bundle(url: url) else { return false }
       return bundle.object(forInfoDictionaryKey: "CFBundleExecutable") as? String == "Gureum"
-        && bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String == "113.3.9"
+        && bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String == previewBuild
     }) {
       open.activate(options: [.activateAllWindows])
       DistributedNotificationCenter.default().postNotificationName(
@@ -125,6 +160,10 @@ extension InputController {
 // Check the shipped binary, embedded keyboard and isolated identifiers without
 // starting an IMK server, installing input sources or posting keyboard events.
 if CommandLine.arguments.dropFirst().elementsEqual(["--self-test"]) {
+  precondition(
+    Bundle.main.object(forInfoDictionaryKey: "GureumPreviewVersion") as? String == previewVersion)
+  precondition(
+    Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String == previewBuild)
   let id = "org.youknowone.inputmethod.Gureum.preview"
   let ko = id + ".han2"
   let en = id + ".qwerty"

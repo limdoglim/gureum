@@ -7,7 +7,7 @@ enum Installer {
   private static let fm = FileManager.default
   private static let bundleID = "org.youknowone.inputmethod.Gureum.preview"
   private static let name = "GureumPreview.app"
-  private static let version = "1.13.3-preview.9"
+  static let version = "1.13.3-preview.10"
   private static let builds = [
     "1.13.3-preview.1": "113.3.1",
     "1.13.3-preview.2": "113.3.2",
@@ -17,8 +17,13 @@ enum Installer {
     "1.13.3-preview.6": "113.3.6",
     "1.13.3-preview.7": "113.3.7",
     "1.13.3-preview.8": "113.3.8",
-    version: "113.3.9",
+    "1.13.3-preview.9": "113.3.9",
+    version: "113.3.10",
   ]
+
+  static func accepts(_ release: String, build: String, currentOnly: Bool) -> Bool {
+    builds[release] == build && (!currentOnly || release == version)
+  }
 
   private struct Failure: LocalizedError {
     let message: String
@@ -105,12 +110,12 @@ enum Installer {
       info["CFBundleExecutable"] as? String == "GureumPreview",
       info["CFBundlePackageType"] as? String == "APPL",
       let release = info["GureumPreviewVersion"] as? String,
-      let build = builds[release], build == info["CFBundleVersion"] as? String,
-      !currentOnly || release == version
+      let build = info["CFBundleVersion"] as? String,
+      accepts(release, build: build, currentOnly: currentOnly)
     else {
       throw Failure(
         currentOnly
-          ? "이 도우미와 함께 배포한 구름 미리보기 1.13.3-preview.9 앱을 선택하세요."
+          ? "이 도우미와 함께 배포한 구름 미리보기 \(version) 앱을 선택하세요."
           : "기존 항목이 지원되는 구름 미리보기인지 확인할 수 없어 교체를 중단했습니다.")
     }
     let check = Process()

@@ -9,7 +9,8 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 source "$root/tools/distribution/signing.sh"
 work=$1
 out=$2
-version=1.13.3-preview.9
+version=1.13.3-preview.10
+build=113.3.10
 name=GureumPreview-$version
 mkdir -p "$work" "$out"
 archive="$out/$name-arm64.zip"
@@ -77,6 +78,9 @@ app="$PWD/Gureum.app/Contents"
 preview="$app/Resources/GureumPreview.app"
 [[ $(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist") == org.youknowone.Gureum.preview.setup ]]
 [[ $(plutil -extract GureumPreviewVersion raw -o - "$preview/Contents/Info.plist") == "$version" ]]
+for contents in "$app" "$preview/Contents" "$preview/Contents/Helpers/GureumSettings.app/Contents"; do
+  [[ $(plutil -extract CFBundleVersion raw -o - "$contents/Info.plist") == "$build" ]]
+done
 for license in Gureum Icons Fuse SwiftUp libhangul libhangul-objc; do
   [[ -s "$preview/Contents/Resources/Licenses/$license.txt" ]]
 done

@@ -65,13 +65,28 @@ private final class Editor {
   }
 }
 
-func windowCases(rounds: Int, syntheticIDs: Bool = false) {
+enum WindowCaseResult: Int32 {
+  case passed = 0, failed = 1, invalidIDs = 2
+}
+
+// Validate the whole set before binding even the first editor. A zero or
+// duplicate ID would alias two documents in the same application's history.
+private func validatedIDs(_ numbers: [Int]) -> [CGWindowID]? {
+  let ids = numbers.compactMap { CGWindowID(exactly: $0) }
+  guard ids.count == numbers.count, !ids.contains(kCGNullWindowID),
+    Set(ids).count == numbers.count
+  else { return nil }
+  return ids
+}
+
+func windowCases(rounds: Int, syntheticIDs: Bool = false) -> WindowCaseResult {
   let app = NSApplication.shared
   _ = app.setActivationPolicy(.accessory)
   app.finishLaunching()
-  #if CANDIDATE_WINDOWS
-    menuAndMemoryChecks()
-  #endif
+  precondition(validatedIDs([1, 2, 3]) == [1, 2, 3])
+  for invalid in [[0, 0, 0], [1, 0, 3], [1, 2, 1], [1, -1, 2], [1, Int.max, 2]] {
+    precondition(validatedIDs(invalid) == nil)
+  }
   let en = GureumInputSource.qwerty.rawValue, ko = GureumInputSource.han2.rawValue
   let app1 = "test.editor", app2 = "test.chat"
   var results: [String: Int] = [:]
@@ -81,7 +96,7 @@ func windowCases(rounds: Int, syntheticIDs: Bool = false) {
     results[name, default: 0] += result ? 1 : 0
   }
   for round in 0..<rounds {
-    autoreleasepool {
+    let valid = autoreleasepool { () -> Bool in
       #if CANDIDATE_WINDOWS
         WindowModeSettings.enabled = true
         WindowModeSettings.setRule(.standard, for: app1)
@@ -96,12 +111,24 @@ func windowCases(rounds: Int, syntheticIDs: Bool = false) {
         window.isReleasedWhenClosed = false
       }
       defer { for window in windows { window.close() } }
+      let source = syntheticIDs ? "synthetic" : "native"
+      let numbers = syntheticIDs
+        ? windows.indices.map { round * windows.count + $0 + 1 }
+        : windows.map { $0.windowNumber }
+      guard let ids = validatedIDs(numbers) else {
+        print("window-ids", source, "FAILED", "round", round + 1, "ids", numbers,
+              "expected distinct positive CGWindowIDs", separator: "\t")
+        return false
+      }
+      if round == 0 {
+        print("window-ids", source, "ids", ids, "distinct", ids.count, separator: "\t")
+        #if CANDIDATE_WINDOWS
+          menuAndMemoryChecks()
+        #endif
+      }
       #if CANDIDATE_WINDOWS
         func windowID(_ window: NSWindow) -> CGWindowID {
-          if syntheticIDs {
-            return CGWindowID(round * windows.count + windows.firstIndex { $0 === window }! + 1)
-          }
-          return CGWindowID(exactly: window.windowNumber) ?? 0
+          ids[windows.firstIndex { $0 === window }!]
         }
       #endif
       let a = Editor(windows[0], app1), field = Editor(windows[0], app1, offset: 86)
@@ -113,7 +140,7 @@ func windowCases(rounds: Int, syntheticIDs: Bool = false) {
         #if CANDIDATE_WINDOWS
           if let old { WindowModes.shared.leave(old.im) }
         #endif
-        editor.window.makeKeyAndOrderFront(nil)
+        if !syntheticIDs { editor.window.makeKeyAndOrderFront(nil) }
         precondition(editor.window.makeFirstResponder(editor.view))
         precondition(editor.window.firstResponder === editor.view)
         #if GUREUM_PREVIEW
@@ -142,11 +169,6 @@ func windowCases(rounds: Int, syntheticIDs: Bool = false) {
       visit("return-ko", a, en, ko)
       visit("return-en", b, ko, en)
       visit("rule-new-ko", c, en, ko)
-      if round == 0 {
-        let ids = windows.map { $0.windowNumber }
-        print("window-ids", syntheticIDs ? "synthetic" : "native", "NSWindow", ids,
-              "distinct", Set(ids).count, separator: "\t")
-      }
       c.choose(en)
       visit("return-cross-app", a, en, ko)
       visit("rule-return-en", c, ko, en)
@@ -195,10 +217,18 @@ func windowCases(rounds: Int, syntheticIDs: Bool = false) {
           print("retry-check\tPASS\tmanual selection before window identification")
         }
       #endif
+      if !syntheticIDs && windows.map({ $0.windowNumber }) != numbers {
+        print("window-ids", source, "FAILED", "round", round + 1, "IDs changed", separator: "\t")
+        return false
+      }
+      return true
     }
+    if !valid { return .invalidIDs }
   }
   for name in results.keys.sorted() { print("focus",name,results[name]!,rounds,separator:"\t") }
-  print("focus-total",results.values.reduce(0,+),count,separator:"\t")
+  let correct = results.values.reduce(0, +)
+  print("focus-total", correct, count, separator: "\t")
+  return results.count == 20 && count == 20 * rounds && correct == count ? .passed : .failed
 }
 
 #if CANDIDATE_WINDOWS

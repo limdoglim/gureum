@@ -64,7 +64,11 @@ GUREUM_TEST_SELECTION=1 bash tools/compare/build.sh "$work" after-hold "$PWD/OSX
 
 ### 창별 복원 시험에서 창 번호 구분하기
 
-`"$work/after" --windows`를 실행하면 첫 세 창의 실제 `NSWindow.windowNumber`를 표시한다. 세 번호가 모두 0인 격리 환경에서는 같은 앱의 창 두 개를 구분할 수 없다. 이 환경에서 두 버전 모두 340/400이었고, `"$work/after" --windows-synthetic`로 각 창에 별도의 시험 번호를 지정하면 두 버전 모두 400/400이었다. 이 대조 시험은 창별 정책만 검증한다. 실제 창 식별은 서로 다른 유효한 창 번호가 표시되는 환경에서 별도로 확인한다.
+- `"$work/after" --windows-synthetic`은 화면에 창을 띄우지 않고 창마다 고유한 시험 번호를 지정한다. 창별 규칙과 입력 결과를 검증한다.
+- `"$work/after" --windows`는 실제 창을 전면에 띄우므로 전용 macOS 시험 세션에서 실행한다. 매 라운드마다 세 창의 `NSWindow.windowNumber`를 확인한다. 0, 음수, 중복, 범위를 벗어난 번호가 있으면 해당 창을 등록하기 전에 중단한다. 시험 도중 번호가 바뀌어도 실패한다. 다른 번호로 대체하지 않는다.
+- 20개 조건을 20회씩 모두 통과하면 `focus-total 400 400`, `window-result … PASS`와 종료 코드 0이 나온다. 입력 결과가 다르면 `FAILED`와 종료 코드 1이 나온다. 창 번호가 유효하지 않으면 `window-ids … FAILED`, `window-result … FAILED`와 종료 코드 2가 나오며 입력 성적을 집계하지 않는다. 이때 합성 번호 시험이 통과하더라도 실제 창 식별은 미검증이다.
+
+창 번호를 얻지 못한 경우 입력기는 같은 앱의 뒤쪽 창에 저장한 자판을 가져오지 않는다. [창 조회 시험](../window-check/README.md)에서 창 목록에 잘못된 번호를 넣어 이 동작을 확인할 수 있다.
 
 ## 미리보기 9 이후 첫 입력 비교
 
@@ -90,23 +94,25 @@ GUREUM_TEST_SELECTION=1 bash tools/compare/build.sh "$work" baseline9 "$work/pre
 GUREUM_TEST_SELECTION=1 bash tools/compare/build.sh "$work" candidate9 "$PWD/OSXCore"
 "$work/baseline9" --selection || echo '기존 버전의 시나리오별 실패 확인'
 "$work/candidate9" --selection
-for build in baseline9 candidate9; do
-  "$work/$build" --windows-synthetic
-  "$work/$build" --windows
-  "$work/$build" 100
-done
+"$work/baseline9" --windows-synthetic || test "$?" = 1
+"$work/candidate9" --windows-synthetic
+"$work/baseline9" 100
+"$work/candidate9" 100
 python3 -B IntegrationTests/InstalledPreview/test_observations.py
+# 아래 두 명령은 전용 GUI 시험 세션에서만 실행한다.
+"$work/baseline9" --windows || test "$?" = 1
+"$work/candidate9" --windows
 ```
 
 | 검사 | 기존 코어 | 수정 코어 |
 | --- | ---: | ---: |
 | 첫 입력·전환 47개 시나리오 × 30회 | 750/1,410 | 1,410/1,410 |
 | 고유한 시험 창 번호와 모의 자판 응답 | 340/400 | 400/400 |
-| 격리 환경의 창 번호가 모두 0인 대조군 | 320/400 | 340/400 |
+| 격리 환경의 실제 창 번호가 모두 0인 경우 | 시험 실패 (종료 2) | 시험 실패 (종료 2) |
 | 일반 전환 0·5·10·20·50ms, 양방향 | 1,000/1,000 | 1,000/1,000 |
 | 기존 조합·편집 검사 | 16/16 | 16/16 |
 
 - 실제 `NSTextView`, 입력 이벤트 처리기와 한글 합성기를 사용한다. 창·앱 식별자, 문서 복원 유무에 따른 알림 순서, TIS, Secure Input과 Caps Lock 신호는 모의한다. 고장 상태를 직접 주입하는 조합기 검사도 포함한다. 통과 비율로 일상 사용 중 오류 빈도를 추정할 수 없다.
-- 고유 번호가 없는 대조군은 실제 창 복원을 판정할 수 없다. 수정본의 미통과 60건은 같은 앱의 새 창, 다른 앱에서 복귀, 기존 한글 창 복귀다. 창 전환 시나리오는 출력의 `window-ids`와 `focus-total`을 함께 확인한다.
+- 번호 검사를 추가하기 전에는 세 창의 번호가 모두 0인 실행도 320/400과 340/400으로 집계했다. 같은 앱의 두 창이 하나의 기록을 공유했으므로 이 수치로 실제 창 복원을 평가할 수 없다. 현재 시험기는 이 조건에서 종료 코드 2로 실패한다.
 - `newKorean`의 새 창과 수동 영문 선택 후 복귀, Jump에서 돌아오는 창 순서, Esc 로마자 전환 켬·끔, 지연 통지, ABC와 보안 입력을 분리한다. 실제 전환이 글자 중간에 일어나면 그 시점부터 새 자판을 따른다. 이미 입력한 문자를 다시 보내지 않는다.
 - 패키지 자체 시험은 입력 소스 ID와 아이콘 파일의 연결을 확인한다. 실제 메뉴 화면이나 장애 발생 시점의 TIS는 확인할 수 없다. 실제 GUI의 소스·모드와 첫 합성 키는 [일회용 설치 시험](../../IntegrationTests/InstalledPreview/README.md)에서 별도로 측정한다. 일반 사용자 계정에서 이 설치 시험을 실행하지 않는다.

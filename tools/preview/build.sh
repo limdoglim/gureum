@@ -42,6 +42,7 @@ if xcrun --sdk macosx --show-sdk-version | python3 -c 'import sys; sys.exit(tupl
   extra+=(-D GUREUM_SCOPED_AX)
 fi
 if [[ ${GUREUM_CAPS_PROBE:-0} == 1 ]]; then extra+=(-D GUREUM_CAPS_PROBE); fi
+if [[ ${GUREUM_WINDOW_PROBE:-0} == 1 ]]; then extra+=(-D GUREUM_WINDOW_PROBE); fi
 xcrun swiftc -swift-version 5 "${extra[@]}" -O -whole-module-optimization -module-name GureumPreview \
   -target "$(uname -m)-apple-macosx$minimum" \
   -module-cache-path "$stage/cache" -I "$work/headers" -I "$work/modules" \

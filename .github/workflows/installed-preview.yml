@@ -14,12 +14,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, macos-15-intel]
-        preview: ["9"]
+        preview: ["10"]
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Upgrade preview.5 from the unified preview.9 app and verify the live IMK session
+      - name: Upgrade preview.5 from the unified preview.10 app and verify the live IMK session
         shell: bash
         env:
           VERSION: ${{ matrix.preview }}

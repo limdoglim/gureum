@@ -36,17 +36,20 @@ final class Preferences: ObservableObject {
 
   private let suite: String
   private let store: UserDefaults?
+  // UserDefaults may expose a failed write from its in-process cache.
+  // Keep the last confirmed list visible until the next successful sync.
+  private var pendingRules: [String: String]?
 
   convenience init() { self.init(suite: Self.preview) }
 
-  private init(suite: String) {
+  init(suite: String, store injected: UserDefaults? = nil) {
     self.suite = suite
-    self.store = UserDefaults(suiteName: suite)
+    self.store = injected ?? UserDefaults(suiteName: suite)
     reload()
   }
 
   private func read() -> [String: Any] {
-    _ = store?.synchronize()
+    if store?.synchronize() == true { pendingRules = nil }
     return store?.persistentDomain(forName: suite) ?? [:]
   }
 
@@ -65,7 +68,7 @@ final class Preferences: ObservableObject {
     protection = values[Self.protectKey] as? Bool ?? true
     escape = values[Self.escapeKey] as? Bool ?? false
     windows = values[Self.windowsKey] as? Bool ?? true
-    rules = values[Self.rulesKey] as? [String: String] ?? [:]
+    if pendingRules == nil { rules = values[Self.rulesKey] as? [String: String] ?? [:] }
     if store == nil { errorMessage = "구름 미리보기 설정을 열 수 없습니다." }
   }
 
@@ -74,9 +77,14 @@ final class Preferences: ObservableObject {
     store.set(value, forKey: key)
     guard store.synchronize() else {
       errorMessage = "변경한 설정을 저장하지 못했습니다. 다시 시도하세요."
-      reload()
+      if key == Self.rulesKey {
+        pendingRules = value as? [String: String]
+      } else {
+        reload()
+      }
       return
     }
+    pendingRules = nil
     errorMessage = nil
     reload()
     if suite == Self.preview {
@@ -111,22 +119,52 @@ final class Preferences: ObservableObject {
   }
 
   func setRule(_ rule: String, for bundle: String) {
-    guard !bundle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+    applyRule(rule, to: [bundle], matching: rules)
+  }
+
+  /// Compare the IDs the user saw against a fresh snapshot. A single write
+  /// updates only those IDs, including when multiple rules are selected.
+  @discardableResult
+  func applyRule(_ rule: String, to ids: Set<String>, matching snapshot: [String: String]) -> Bool {
+    guard !ids.isEmpty,
+      ids.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
       Self.supportedRules.contains(rule)
-    else { return }
+    else { return false }
+    let retry = pendingRules
     let old = read()[Self.rulesKey]
+    guard pendingRules == nil else {
+      errorMessage = "이전 규칙 변경을 저장하지 못했습니다. 다시 시도하세요."
+      return false
+    }
     guard old == nil || old is [String: String] else {
       errorMessage = "저장된 앱별 규칙의 형식을 확인할 수 없어 변경하지 않았습니다."
-      return
+      return false
     }
-    var next = old as? [String: String] ?? [:]
-    let requested = rule == "standard" ? nil : rule
-    guard next[bundle] != requested else {
+    let existing = old as? [String: String] ?? [:]
+    let confirmedRetry =
+      retry == existing
+      && ids.allSatisfy {
+        existing[$0] == (rule == "standard" ? nil : rule)
+      }
+    guard confirmedRetry || ids.allSatisfy({ existing[$0] == snapshot[$0] }) else {
       reload()
-      return
+      errorMessage = "다른 창에서 규칙을 변경했습니다. 최신 목록을 확인하고 다시 시도하세요."
+      return false
     }
-    next[bundle] = requested
+    var next = existing
+    for id in ids { next[id] = rule == "standard" ? nil : rule }
+    if next == existing && !confirmedRetry {
+      errorMessage = nil
+      reload()
+      return true
+    }
     save(next, for: Self.rulesKey)
+    guard errorMessage == nil else { return false }
+    guard ids.allSatisfy({ rules[$0] == next[$0] }) else {
+      errorMessage = "저장한 규칙을 확인하지 못했습니다. 앱 목록을 확인하고 다시 시도하세요."
+      return false
+    }
+    return true
   }
 
   static func selfTest() {
@@ -164,14 +202,20 @@ final class Preferences: ObservableObject {
     let fresh = Preferences(suite: suite)
     precondition(!fresh.hold && !fresh.protection && fresh.escape && !fresh.windows)
     db.set(["test.elsewhere": "newKorean"], forKey: rulesKey)
-    for rule in supportedRules.dropFirst() {
-      prefs.setRule(rule, for: "test.editor")
-      precondition(prefs.rules["test.editor"] == rule)
+    if db.synchronize() {
+      for rule in supportedRules.dropFirst() {
+        prefs.setRule(rule, for: "test.editor")
+        precondition(prefs.rules["test.editor"] == rule)
+      }
+      prefs.setRule("unknown", for: "test.editor")
+      precondition(prefs.rules["test.editor"] == "disabled")
+      prefs.setRule("standard", for: "test.editor")
+      precondition(prefs.rules == ["test.elsewhere": "newKorean"])
+    } else {
+      let before = prefs.rules
+      precondition(!prefs.applyRule("newKorean", to: ["test.editor"], matching: before))
+      precondition(prefs.rules == before && prefs.errorMessage != nil)
     }
-    prefs.setRule("unknown", for: "test.editor")
-    precondition(prefs.rules["test.editor"] == "disabled")
-    prefs.setRule("standard", for: "test.editor")
-    precondition(prefs.rules == ["test.elsewhere": "newKorean"])
     let custom = ["modifier": Int(NSEvent.ModifierFlags.control.rawValue), "keyCode": kVK_Space]
     db.set(custom, forKey: exchangeKey)
     db.set(230, forKey: rightKey)

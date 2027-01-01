@@ -7,15 +7,15 @@ import Carbon
 @MainActor
 enum Upgrade {
   private static let oldVersion = "1.13.3-preview.5"
-  private static let newVersion = "1.13.3-preview.9"
+  private static let newVersion = "1.13.3-preview.10"
   private static let fm = FileManager.default
 
   private static func fixture() throws -> URL {
     let env = ProcessInfo.processInfo.environment
     guard env["GITHUB_ACTIONS"] == "true", env["RUNNER_ENVIRONMENT"] == "github-hosted",
-      env["GITHUB_REPOSITORY"] == "limdoglim/gureum", env["VERSION"] == "9",
+      env["GITHUB_REPOSITORY"] == "limdoglim/gureum", env["VERSION"] == "10",
       CommandLine.arguments.count == 2, Setup.version == newVersion
-    else { throw SetupError("a disposable preview.9 runner is required") }
+    else { throw SetupError("a disposable preview.10 runner is required") }
     let binary = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
     let root = binary.deletingLastPathComponent()
     let source = root.appendingPathComponent(
@@ -128,7 +128,7 @@ enum Upgrade {
       }
       try await Task.sleep(nanoseconds: 100_000_000)
     }
-    guard verified else { throw SetupError("no live preview.9 confirmation for replacement PID") }
+    guard verified else { throw SetupError("no live preview.10 confirmation for replacement PID") }
     guard directCaps == "off" else {
       throw SetupError("expected direct Caps Lock off after a legacy F19 upgrade")
     }
@@ -143,7 +143,7 @@ enum Upgrade {
       Diagnostics.read().selected == initial.selected
     else { throw SetupError("an unnecessary second restart occurred or mode changed") }
     print(
-      "upgrade PASS preview.5 -> preview.9 backup, old exit, new PID, live version, QWERTY, retry")
+      "upgrade PASS preview.5 -> preview.10 backup, old exit, new PID, live version, QWERTY, retry")
   }
 
   static func main() async {

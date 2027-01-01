@@ -2,7 +2,7 @@ import AppKit
 import Carbon
 
 enum Setup {
-  static let version = "1.13.3-preview.9"
+  static let version = Installer.version
   static let suite = "org.youknowone.Gureum.preview"
   static let bundle = "org.youknowone.inputmethod.Gureum.preview"
   static let installed = FileManager.default.homeDirectoryForCurrentUser
@@ -159,6 +159,15 @@ enum Setup {
   static func selfTest() {
     var d = Diagnostics()
     precondition(next(d, caps: true) == .install)
+    let previous = "1.13.3-preview.9"
+    d.installedVersion = previous
+    precondition(next(d, caps: true) == .install)
+    precondition(Installer.accepts(previous, build: "113.3.9", currentOnly: false))
+    precondition(!Installer.accepts(previous, build: "113.3.9", currentOnly: true))
+    precondition(!Installer.accepts(previous, build: "113.3.10", currentOnly: false))
+    precondition(!Installer.accepts(version, build: "113.3.9", currentOnly: false))
+    precondition(Installer.accepts(version, build: "113.3.10", currentOnly: true))
+    print("Preview 9 upgrade eligibility and Preview 10 payload version checks OK")
     d.installedVersion = version
     precondition(next(d, caps: true) == .layouts)
     d.han2 = true

@@ -36,6 +36,17 @@ final class WindowModes {
   static let shared = WindowModes()
   private var history = WindowModePolicy<FrontWindow>()
   private weak var owner: InputController?
+  #if GUREUM_WINDOW_PROBE
+    // Only the explicitly built local QA binary answers this test fixture.
+    // No input events, client contents or other window identities are exposed.
+    func probe(_ key: FrontWindow) -> GureumComposer? {
+      guard key.bundle == "org.gureum.qa.WindowProbe", key.id != kCGNullWindowID,
+        !IsSecureEventInputEnabled(), history.active == key,
+        FrontWindow.current(for: key.bundle) == key
+      else { return nil }
+      return owner?.receiver?.composer
+    }
+  #endif
   private var observing: [NSObjectProtocol] = []
   private var revision: UInt64 = 0
   private var checkedRevision: UInt64 = 0
@@ -120,6 +131,7 @@ final class WindowModes {
 
   func resolve(_ client: IMKTextInput) -> FrontWindow? {
     #if GUREUM_WINDOW_TEST
+      guard let testWindow, testWindow.id != kCGNullWindowID else { return nil }
       return testWindow
     #else
       guard !IsSecureEventInputEnabled() else { return nil }
