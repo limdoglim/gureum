@@ -159,18 +159,18 @@ enum Setup {
   static func selfTest() {
     var d = Diagnostics()
     precondition(next(d, caps: true) == .install)
-    for number in 1...15 {
+    for number in 1...19 {
       let previous = "1.13.3-preview.\(number)"
       let build = "113.3.\(number)"
       d.installedVersion = previous
       precondition(next(d, caps: true) == .install)
       precondition(Installer.accepts(previous, build: build, currentOnly: false))
       precondition(!Installer.accepts(previous, build: build, currentOnly: true))
-      precondition(!Installer.accepts(previous, build: "113.3.16", currentOnly: false))
+      precondition(!Installer.accepts(previous, build: "113.3.20", currentOnly: false))
       precondition(!Installer.accepts(version, build: build, currentOnly: false))
     }
-    precondition(Installer.accepts(version, build: "113.3.16", currentOnly: true))
-    print("Preview 1–15 upgrade eligibility and Preview 16 payload version checks OK")
+    precondition(Installer.accepts(version, build: "113.3.20", currentOnly: true))
+    print("Preview 1–19 upgrade eligibility and Preview 20 payload version checks OK")
     d.installedVersion = version
     precondition(next(d, caps: true) == .layouts)
     d.han2 = true

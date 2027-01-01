@@ -51,6 +51,12 @@ class Observation(NamedTuple):
             return False
         # At a settled visit the source should already agree on focus. For
         # fast visits/switches allow it to settle until the tagged keyDown.
+        if action == "toggle":
+            # Typing Korean after a missed shortcut on an already Korean
+            # window must not count as a successful EN to KO transition.
+            initial = selected(self.initial, self.focus_mode)
+            if (initial, expected) not in (("en", "ko"), ("ko", "en")):
+                return False
         if action == "visit" and selected(self.initial, self.focus_mode) != expected:
             return False
         if selected(self.ingress, self.ingress_mode) != expected or not self.focus_to_key_us.isdecimal():

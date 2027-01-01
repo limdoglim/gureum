@@ -174,3 +174,51 @@ python3 -B IntegrationTests/InstalledPreview/test_observations.py
 위 차이를 오타 수나 사용자 환경의 발생률로 해석할 수 없다. 구름 16은 다음 창에서
 사용할 언어와 해당 창에 실제 연결된 조합기를 구분한다. 창을 떠날 때 들어온
 자판 통지는 전면 창, 현재 자판, 요청 세대가 그대로인지 다시 확인한 후 반영한다.
+
+### 새 창의 첫 Shift+Space와 뒤늦은 자판 통지
+
+위에서 준비한 `work`와 `FRAMEWORKS`로 두 코어에 같은 시험기를 연결한다.
+설치하거나 실제 문서에 입력하지 않는다. 미리보기 16은 아래 열한 조건에서 실패해
+종료 코드 1을 반환한다. 다른 종료 코드는 빌드 또는 실행 오류로 확인한다.
+
+```sh
+mkdir -p "$work/preview16"
+git archive 63fc668 OSXCore | tar -x -C "$work/preview16"
+GUREUM_TEST_SELECTION=1 bash tools/compare/build.sh "$work" entry16 "$work/preview16/OSXCore"
+GUREUM_TEST_SELECTION=1 bash tools/compare/build.sh "$work" candidate "$PWD/OSXCore"
+"$work/entry16" --selection > "$work/entry16.tsv" || test "$?" = 1
+"$work/candidate" --selection > "$work/candidate.tsv"
+grep -E '^(sync|coverage|unverified) entry-' "$work/"{entry16,candidate}.tsv
+```
+
+모의 창을 반대 자판으로 시작하고 활성화 직후의 자판과 조합기를 확인한다.
+준비용 문자를 치지 않는다. `entry-late-*`는 선택된 자판을 유지한 채 직전 자판의
+`setValue`를 다시 전달한다. `entry-delayed-*`에서는 요청을 받은 클라이언트가
+나중에 자판 변경을 확인한다. 이 중 `entry-delayed-notice-*`는 `setValue` 없이
+TIS 통지만 받은 직후에 조합기의 모드와 실제 대리 객체가 선택된 자판에 맞는지 검사한다.
+Shift+Space를 한 번만 처리했는지, 예상 밖의 공백이
+들어갔는지, 첫 글자와 공백 처리 직후의 조합과 확정 결과가 맞는지 함께 검사한다.
+
+| 모의 조건 | 미리보기 16 | 미리보기 20 |
+| --- | ---: | ---: |
+| 이전 자판 통지 뒤 첫 입력 또는 첫 Shift+Space, 양방향 4종 | 0/120 | 120/120 |
+| 활성화 요청 후 TIS 통지만 수신, 양방향 2종 | 0/60 | 60/60 |
+| Shift+Space 직후 다른 창을 거쳐 복귀하고 이전 자판 통지 수신 | 0/30 | 30/30 |
+| 새 창 전환·선택 응답 지연·사전 선택·조합 중 전환·반복 키·Shift 보호 8종 | 240/240 | 240/240 |
+| 새 창에서 활성화보다 먼저 도착한 전환키, 보조 키 통지 유무와 양방향 4종 | 0/120 | 120/120 |
+| 기존 87종을 포함한 전체 106종 | 2,850/3,180 | 3,180/3,180 |
+
+추가한 570건에서 두 버전 모두 최종 출력은 맞았다. 미리보기 16에서는 210건에서
+처리 직전 자판과 조합기가 달랐다. 나머지 120건에서는 전환 후 목표 자판이 이미
+선택되어 있는데도 반대 방향으로 바꿨다가 되돌리는 요청이 발생했다.
+`entry-unbound-*`는 A에서 B로 이동하면서 활성화 콜백을 생략한다.
+첫 Shift+Space와 반복 키를 처리할 때 중간 자판 선택 요청이 없고, 공백이 남지 않으며
+이후의 첫 글자와 확정 결과가 일치해야 한다. `coverage`의 `keydown`은 시험기가
+예상한 횟수만큼 입력기의 `handle`을 호출한 표본 수다. 이 시험은 `WindowModes.prepare`에
+직접 활성화를 전달하므로 실제 macOS가 새 창의 IMK 연결과 키 전달을 마쳤는지
+판정할 수 없다.
+
+별도의 대조군에서는 키를 처리기에 전달하지 않고 시험 입력란이 직접 삽입하게 한다.
+양쪽 버전에서 영문만 입력한 30건은 `gks `가 나왔고, Shift+Space로 시작한
+30건에는 선행 공백이 들어갔다. 60건 모두 `unverified`로 분리하고 통과 합계에서
+제외한다. 실제 키 전달은 [두 창 시험 앱](../live-check/README.md)에서 별도로 확인한다.

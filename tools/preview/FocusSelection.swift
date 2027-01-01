@@ -95,5 +95,8 @@ enum FocusSelection {
       return
     }
     guard let request = Request(args), request.apply() else { exit(1) }
+    // Allow the client to finish the asynchronous TSM handoff before
+    // tearing down the requesting process. Never issue a second selection.
+    RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.12))
   }
 }

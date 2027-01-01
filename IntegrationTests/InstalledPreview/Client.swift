@@ -248,7 +248,9 @@ struct Client {
     else { exit(2) }
     let app = NSApplication.shared
     _ = app.setActivationPolicy(.regular)
-    windows = [40, 80].map { offset in
+    // The third editor gets no focus and no key until its first shortcut.
+    let offsets = name == "SessionEditor" ? [40, 80, 120] : [40, 80]
+    windows = offsets.map { offset in
       let w = TrialWindow(
         contentRect: NSRect(x: CGFloat(offset), y: CGFloat(offset), width: 420, height: 210),
         styleMask: [.titled], backing: .buffered, defer: false)

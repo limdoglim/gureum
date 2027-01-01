@@ -38,6 +38,30 @@ final class WindowModes {
   private weak var owner: InputController?
   #if GUREUM_WINDOW_PROBE
     private var trialHistory: [FrontWindow: [String]] = [:]
+    private var trialDowns: [FrontWindow: Int] = [:]
+    // Callback order only, never an event value or document identifier.
+    func trialBoundary(_ phase: String) {
+      guard !IsSecureEventInputEnabled(),
+        let key = FrontWindow.current(for: "org.gureum.qa.WindowProbe")
+      else { return }
+      if trialHistory[key] == nil && trialHistory.count >= 4 { trialHistory.removeAll() }
+      trialHistory[key] = Array(((trialHistory[key] ?? []) + [phase]).suffix(12))
+    }
+    func trialDown(_ client: IMKTextInput) {
+      let bundle = "org.gureum.qa.WindowProbe"
+      guard !IsSecureEventInputEnabled(),
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundle,
+        client.bundleIdentifier() == bundle, let key = FrontWindow.current(for: bundle)
+      else { return }
+      if trialDowns[key] == nil && trialDowns.count >= 4 { trialDowns.removeAll() }
+      trialDowns[key, default: 0] += 1
+    }
+    func trialCount(_ key: FrontWindow) -> Int? {
+      guard key.bundle == "org.gureum.qa.WindowProbe", !IsSecureEventInputEnabled(),
+        FrontWindow.current(for: key.bundle) == key
+      else { return nil }
+      return trialDowns[key, default: 0]
+    }
     private func trial(_ key: FrontWindow, _ action: String, _ mode: String) {
       guard key.bundle == "org.gureum.qa.WindowProbe", !IsSecureEventInputEnabled() else { return }
       if trialHistory[key] == nil && trialHistory.count >= 4 { trialHistory.removeAll() }
@@ -88,8 +112,49 @@ final class WindowModes {
     }
     private var entrySelection: EntrySelection?
 
+    // setValue can repeat the outgoing mode after the client has confirmed
+    // a new layout. Ignore only the opposite report for the bound first
+    // key, while both the selected source and the policy agree.
+    func staleEntryReport(_ mode: String, from controller: InputController, client: IMKTextInput)
+      -> Bool
+    {
+      guard firstKey, owner === controller, let key = history.active,
+        key.bundle != "com.p5sys.jump.mac.viewer", let language = history.current,
+        WindowModeSettings.enabled, WindowModeSettings.rule(for: key.bundle) != .disabled,
+        mode == GureumInputSource.han2.rawValue || mode == GureumInputSource.qwerty.rawValue,
+        !controller.receiver.inputting, controller.receiver.composer.composedString.isEmpty,
+        !(controller.receiver.composer.delegate is SearchComposer),
+        let visible = PreviewCaps.shared.visibleMode, visible != mode,
+        controller.receiver.composer.inputMode == visible, resolve(client) == key
+      else { return false }
+      let settings = Configuration.shared
+      return visible
+        == (language == .english ? settings.lastRomanInputMode : settings.lastHangulInputMode)
+    }
+
     func selectionNotice(_ visible: String?) {
       if let visible, staged?.mode == visible { staged?.confirmed = true }
+      // selectMode may be acknowledged after activateServer has returned.
+      // Align the local, empty composer only. A notification must never call
+      // back into a possibly waiting editor or take ownership of another one.
+      if firstKey, let visible, let owner, let key = history.active,
+        !restoring, staged == nil, PreviewCaps.shared.awaitingSelection == nil,
+        ProcessInfo.processInfo.systemUptime - activatedAt < 0.25,
+        let receiver = owner.receiver, receiver.composer.inputMode != visible,
+        !receiver.inputting, receiver.composer.composedString.isEmpty,
+        !(receiver.composer.delegate is SearchComposer), key.bundle != "com.p5sys.jump.mac.viewer",
+        WindowModeSettings.enabled, WindowModeSettings.rule(for: key.bundle) != .disabled,
+        let language = history.current, visible == PreviewCaps.shared.visibleMode
+      {
+        let config = Configuration.shared
+        let target = language == .english ? config.lastRomanInputMode : config.lastHangulInputMode
+        #if GUREUM_WINDOW_TEST
+          let foreground = testWindow
+        #else
+          let foreground = FrontWindow.current(for: key.bundle)
+        #endif
+        if foreground == key, visible == target { receiver.composer.inputMode = visible }
+      }
       guard let entry = entrySelection else { return }
       guard let visible, entry.generation == PreviewCaps.shared.generation,
         ProcessInfo.processInfo.systemUptime - entry.start <= 0.14
@@ -108,7 +173,11 @@ final class WindowModes {
       return true
     }
 
+    func isCurrentWindow(_ key: FrontWindow?) -> Bool { history.active == key }
+
     func canStage(_ key: FrontWindow) -> Bool {
+      // An activating IMK session takes precedence over the helper.
+      guard !InputController.waitingForActivation else { return false }
       guard key.pid > 0, key.id != kCGNullWindowID, !key.bundle.isEmpty,
         key.bundle != "com.p5sys.jump.mac.viewer", !restoring,
         (staged?.key ?? history.active) != key || canSettle(key), WindowModeSettings.enabled,
@@ -160,6 +229,14 @@ final class WindowModes {
       defer { restoring = false }
       // TIS can re-enter IMK synchronously. Never retain a stale client or
       // ask it to select a mode on behalf of the newly frontmost editor.
+      #if GUREUM_WINDOW_PROBE
+        if let last = history.active, last != key, last.pid == key.pid,
+          key.bundle == "org.gureum.qa.WindowProbe", last.bundle == key.bundle
+        {
+          let boundary = owner == nil ? "D" : "X"
+          trialHistory[key] = Array((trialHistory[last] ?? []).suffix(8)) + ["B" + boundary]
+        }
+      #endif
       owner = nil
       invalidate()
       guard previous == mode || caps.preselect(mode, from: previous, window: key),
@@ -241,6 +318,8 @@ final class WindowModes {
     invalidate()
   }
 
+  func requireFocusCheck() { revision &+= 1 }
+
   func invalidate() {
     unresolved = nil
     manualChoice = nil
@@ -269,19 +348,23 @@ final class WindowModes {
 
   /// Recheck on activation and immediately before the first key. macOS may
   /// deliver its initial mode after activateServer. Never replay the character.
+  /// Returns the final visible mode only if the first Shift+Space and the
+  /// incoming window rule cancel out. No intermediate TIS change is needed.
+  @discardableResult
   func prepare(
     _ controller: InputController, client: IMKTextInput & IMKUnicodeTextInput,
-    activation: Bool, modifierOnly: Bool = false
-  ) {
-    guard !restoring, !controller.receiver.inputting, WindowModeSettings.enabled else { return }
+    activation: Bool, modifierOnly: Bool = false, exchangeOnEntry: Bool = false
+  ) -> String? {
+    guard !restoring, !controller.receiver.inputting, WindowModeSettings.enabled else { return nil }
     let now = ProcessInfo.processInfo.systemUptime
     let rebind = owner !== controller
     let pending = firstKey
     let check =
-      activation || pending || rebind || revision != checkedRevision || now - lastKey > 0.35
+      exchangeOnEntry || activation || pending || rebind || revision != checkedRevision
+      || now - lastKey > 0.35
     if !activation { lastKey = now }
-    guard check else { return }
-    if !activation && unresolved === controller && now < retryAfter { return }
+    guard check else { return nil }
+    if !activation && unresolved === controller && now < retryAfter { return nil }
     if activation || unresolved !== controller { manualChoice = nil }
     guard let key = resolve(client) else {
       // Unknown focus is never a reason to change the user's input source.
@@ -289,7 +372,7 @@ final class WindowModes {
       unresolved = activation ? nil : controller
       retryAfter = now + 0.15
       firstKey = false
-      return
+      return nil
     }
     unresolved = nil
     checkedRevision = revision
@@ -335,7 +418,7 @@ final class WindowModes {
       moved || activation || rebind || pending,
       !(controller.receiver.composer.delegate is SearchComposer),
       controller.receiver.composer.composedString.isEmpty
-    else { return }
+    else { return nil }
     let settings = Configuration.shared
     let mode = language == .english ? settings.lastRomanInputMode : settings.lastHangulInputMode
     #if GUREUM_WINDOW_PROBE
@@ -349,7 +432,7 @@ final class WindowModes {
         // IMK can activate before the handoff from ABC is visible. Rebind
         // on the first eligible event without selecting a source here.
         owner = nil
-        return
+        return nil
       }
       let generation = PreviewCaps.shared.generation
       defer {
@@ -361,13 +444,27 @@ final class WindowModes {
       }
       if visible == mode {
         controller.followSelection(mode, client: client)
-        return
+        return nil
       }
-      guard moved || activation || rebind else { return }
+      if exchangeOnEntry, moved, !activation, !modifierOnly, early == nil,
+        key.bundle != "com.p5sys.jump.mac.viewer", !PreviewCaps.shared.holdingCaps,
+        mode == GureumInputSource.qwerty.rawValue || mode == GureumInputSource.han2.rawValue
+      {
+        // If KO is visible on arrival at an EN window, the shortcut's
+        // destination is already KO (and vice versa). Switching twice
+        // during the same IMK event can disconnect the new text session.
+        controller.followSelection(visible, client: client)
+        return visible
+      }
+      guard moved || activation || rebind else { return nil }
       restoring = true
       defer { restoring = false }
       controller.endSelection()
-      PreviewCaps.shared.selectWindowMode(mode, from: visible, window: key, client: client)
+      if activation {
+        PreviewCaps.shared.selectActivatedMode(mode, from: visible, window: key, client: client)
+      } else {
+        PreviewCaps.shared.selectWindowMode(mode, from: visible, window: key, client: client)
+      }
       // Activation can synchronously re-enter IMK. Never assume the selection
       // succeeded or apply it to a different editor.
       if owner === controller, history.active == key, resolve(client) == key,
@@ -376,12 +473,13 @@ final class WindowModes {
         controller.followSelection(actual, client: client)
       }
     #else
-      guard controller.receiver.composer.inputMode != mode else { return }
+      guard controller.receiver.composer.inputMode != mode else { return nil }
       restoring = true
       defer { restoring = false }
       _ = controller.receiver.input(
         event: .changeLayout(language == .english ? .roman : .hangul, true), client: client)
     #endif
+    return nil
   }
 
   func remember(_ mode: String, from controller: InputController) {

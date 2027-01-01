@@ -296,11 +296,9 @@ extension InputReceiver {  // IMKStateSetting
   func setValue(_ value: Any, forTag tag: Int, client sender: IMKTextInput & IMKUnicodeTextInput) {
     InputMethodServer.shared.io?.capsLockDate = nil
     dlog(debugLogging, "LOGGING::EVENT::CHANGE-%lu-%@", tag, value as? String ?? "(nonstring)")
-    dlog(
-      debugInputController,
-      "** InputController -setValue:forTag:client: with value: %@ / tag: %lx / client: %@",
-      value as? String ?? "(nonstring)", tag, String(describing: controller.client as AnyObject))
-    sender.overrideKeyboard(withKeyboardNamed: Configuration.shared.overridingKeyboardName)
+    #if !GUREUM_PREVIEW
+      sender.overrideKeyboard(withKeyboardNamed: Configuration.shared.overridingKeyboardName)
+    #endif
     switch tag {
     case kTextServiceInputModePropertyTag:
       guard let value = value as? String else {

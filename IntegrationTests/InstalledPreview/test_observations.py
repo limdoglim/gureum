@@ -42,6 +42,16 @@ class ObservationTests(unittest.TestCase):
             self.assertTrue(changed.agrees("ko", action))
             self.assertFalse(changed._replace(ingress="en").agrees("ko", action))
 
+    def test_first_exchange_needs_opposite_start_and_no_leaked_space(self):
+        for target, start, value in (("ko", "en", self.ko), ("en", "ko", self.en)):
+            with self.subTest(target=target):
+                moved = value._replace(initial=start, focus_mode=start)
+                self.assertTrue(moved.agrees(target, "toggle"))
+                self.assertFalse(value.agrees(target, "toggle"))
+                self.assertFalse(moved._replace(focus_mode="none").agrees(target, "toggle"))
+                self.assertFalse(moved._replace(lead="other").agrees(target, "toggle"))
+                self.assertFalse(moved._replace(text="other").agrees(target, "toggle"))
+
     def test_burst_includes_exactly_one_synthetic_first_key(self):
         for action in ("f19-first", "f19-switch-first", "f19-pair-first"):
             self.assertEqual(phases(action), [action, "finish", "commit"])

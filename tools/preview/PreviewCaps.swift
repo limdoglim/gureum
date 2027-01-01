@@ -78,6 +78,20 @@ final class PreviewCaps: NSObject {
     )?.first { $0.enabled && $0.identifier == layout.rawValue }
   }
 
+  // During activateServer the client is still establishing its text session.
+  // Route this change through that session, not a global TIS call made inside
+  // the activation callback. Actual keyDown still has the synchronous path.
+  func selectActivatedMode(
+    _ mode: String, from previous: String, window: FrontWindow, client: IMKTextInput
+  ) {
+    guard mode != previous, !holdingCaps, client.bundleIdentifier() == window.bundle,
+      let layout = GureumInputSource(rawValue: mode), layout == .qwerty || layout == .han2,
+      source(layout) != nil, FrontWindow.current(for: window.bundle) == window,
+      visibleMode == previous
+    else { return }
+    client.selectMode(mode)
+  }
+
   // IMK may first bind an editor inside its first keyDown. A selectMode
   // request to that client can be applied only after it has returned, leaving
   // half a syllable in the previous layout. Select only an enabled Preview
@@ -226,9 +240,18 @@ final class PreviewCaps: NSObject {
   }
 
   @objc private func changed(_ notice: Notification) {
+    let selection = notice.name.rawValue == kTISNotifySelectedKeyboardInputSourceChanged as String
+    let press = generation
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.generation == press else { return }
+      self.updateSource(selection: selection)
+    }
+  }
+
+  private func updateSource(selection: Bool) {
     // TIS may catch up and move again before the first key or IMK report.
     // This acknowledgement must not change the hardware hold generation.
-    if notice.name.rawValue == kTISNotifySelectedKeyboardInputSourceChanged as String {
+    if selection {
       awaitingSelection?.selectionChanged(visibleMode)
       WindowModes.shared.selectionNotice(visibleMode)
       focusHint()

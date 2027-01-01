@@ -136,9 +136,17 @@ private enum Probe {
   private var first = "-"
   private let labels = ["Focus", "Live", "g down", "After g", "g +80ms", "Commit", "End +80ms"]
   private var changes: [String] = []
-  private enum Phase: Int { case focus, first, commit }
+  private enum Phase: Int { case focus, first, commit, shortcut }
   private var pending: (nonce: String, phase: Phase, step: Int, start: TimeInterval)?
-  private var replies = ["?", "?", "?"]
+  private var replies = ["?", "?", "?", "?"]
+  private var downs = ["?", "?", "?", "?"]
+  private var traceSummary = ""
+
+  private func renderTrace() {
+    bindings.stringValue =
+      "Bindings " + traceSummary + "   IMK downs F/S/g/end "
+      + [downs[0], downs[3], downs[1], downs[2]].joined(separator: "/")
+  }
 
   var ready: Bool {
     NSApp.isActive && window.isKeyWindow && window.firstResponder === field
@@ -252,6 +260,8 @@ private enum Probe {
   private func request(_ phase: Phase) {
     pending = nil
     replies[phase.rawValue] = "?"
+    downs[phase.rawValue] = "?"
+    renderTrace()
     renderReplies()
     guard ready else { return }
     let nonce = UUID().uuidString
@@ -275,9 +285,13 @@ private enum Probe {
       note.object as? String == pending.nonce,
       note.userInfo?["window"] as? Int == window.windowNumber,
       let trace = note.userInfo?["trace"] as? String, trace.count <= 36,
-      trace.allSatisfy({ "SAFBMRKE ".contains($0) })
+      trace.allSatisfy({ "SAFBMRKENXVD ".contains($0) })
     {
-      bindings.stringValue = "Bindings " + trace
+      traceSummary = trace
+      if let count = note.userInfo?["downs"] as? Int, count >= 0 {
+        downs[pending.phase.rawValue] = String(count)
+      }
+      renderTrace()
       return
     }
     guard let pending, ready, pending.step == field.step,
@@ -286,6 +300,7 @@ private enum Probe {
     self.pending = nil
     let elapsed = Int((ProcessInfo.processInfo.systemUptime - pending.start) * 1000)
     replies[pending.phase.rawValue] = value + "@\(elapsed)"
+    if pending.phase == .shortcut { status.stringValue += " · " + value }
     renderReplies()
   }
 
@@ -346,7 +361,8 @@ private enum Probe {
     focusedAt = ProcessInfo.processInfo.systemUptime
     changes.removeAll()
     notices.stringValue = "TIS notices ms —"
-    bindings.stringValue = ""
+    traceSummary = ""
+    downs = ["?", "?", "?", "?"]
     snapshot(0)
     snapshot(1)
     request(.focus)
@@ -384,6 +400,10 @@ private enum Probe {
     pending = nil
     replies[1] = "?"
     replies[2] = "?"
+    downs[1] = "?"
+    downs[2] = "?"
+    downs[3] = "?"
+    renderTrace()
     renderReplies()
     first = "-"
     for i in 2..<rows.count { rows[i].stringValue = labels[i] + "    —" }
@@ -420,6 +440,7 @@ private enum Probe {
       let result = Fixture.shortcut(
         from: from, to: to, inserted: !self.field.string.isEmpty || self.field.hasMarkedText())
       self.status.stringValue = "Shift + Space @250ms · \(from) → \(to) · \(result)"
+      self.request(.shortcut)
     }
   }
 

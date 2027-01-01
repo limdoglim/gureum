@@ -42,6 +42,15 @@ final class PreviewCaps {
   var denyPreselection = false
   var deferredPreselection = false
   var preselectionRequests: [String] = []
+  func selectActivatedMode(
+    _ mode: String, from previous: String, window: FrontWindow, client: IMKTextInput
+  ) {
+    guard previous == visibleMode, window == WindowModes.shared.testWindow,
+      let view = client as? SelectionClient
+    else { return }
+    view.selectMode(mode)
+  }
+
   func preselect(_ mode: String, from previous: String, window: FrontWindow) -> Bool {
     guard previous == visibleMode, window == WindowModes.shared.testWindow,
       mode == GureumInputSource.han2.rawValue || mode == GureumInputSource.qwerty.rawValue
@@ -174,7 +183,8 @@ func selectionCases() -> Bool {
   }
   for key in results.keys.sorted() { print("sync", key, results[key]!, "/ 30") }
   let focusOK = focusSelectionCases()
-  return focusOK && results.count == 12 && results.values.allSatisfy { $0 == 30 }
+  let shortcutOK = entryShortcutCases()
+  return focusOK && shortcutOK && results.count == 12 && results.values.allSatisfy { $0 == 30 }
 }
 
 // Only this synthetic client can acknowledge a request synchronously. The old
@@ -188,6 +198,202 @@ final class SelectionClient: MockInputClient {
     requests.append(mode)
     if followRequest { PreviewCaps.shared.selected = mode }
   }
+}
+
+// A client can insert Latin text without IMK. Count calls to handle separately
+// from the resulting string, and never treat a skipped delivery as a success.
+private func entryShortcutCases() -> Bool {
+  let en = GureumInputSource.qwerty.rawValue
+  let ko = GureumInputSource.han2.rawValue
+  let caps = PreviewCaps.shared
+  let modes = WindowModes.shared
+  let app = "test.shortcut.editor"
+  let a = FrontWindow(bundle: app, pid: getpid(), id: 20)
+  let b = FrontWindow(bundle: app, pid: getpid(), id: 21)
+  let cases = [
+    "entry-late-en", "entry-late-ko", "entry-shift-en", "entry-shift-ko",
+    "entry-late-shift-en", "entry-late-shift-ko", "entry-staged-shift-en",
+    "entry-preedit-ko", "entry-return-en", "entry-protect-en", "entry-repeat-en",
+    "entry-unbound-key-en", "entry-unbound-key-ko", "entry-unbound-flags-en",
+    "entry-unbound-flags-ko",
+    "entry-delayed-en", "entry-delayed-ko", "entry-delayed-notice-en", "entry-delayed-notice-ko",
+  ]
+  let missing = ["entry-missing-keydown", "entry-missing-shift"]
+  var allPassed = true
+  for scenario in cases + missing {
+    let control = missing.contains(scenario)
+    var passed = 0
+    var aligned = 0
+    var delivered = 0
+    var correctOutput = 0
+    var leakedSpace = 0
+    for _ in 0..<30 {
+      autoreleasepool {
+        let target = scenario.hasSuffix("-ko") ? ko : en
+        let prior = target == en ? ko : en
+        WindowModeSettings.enabled = true
+        WindowModeSettings.setRule(target == en ? .standard : .newKorean, for: app)
+        modes.testWindow = a
+        let view = SelectionClient(frame: NSRect(x: 0, y: 0, width: 300, height: 90))
+        let im = MockInputController(probe: nil, delegate: view, client: view)
+        defer { modes.leave(im) }
+        let delayed = scenario.hasPrefix("entry-delayed-")
+        view.followRequest = !delayed
+        var calls = 0
+        func matches(_ mode: String) -> Bool {
+          let composer = im.receiver.composer
+          return caps.visibleMode == mode && composer.inputMode == mode
+            && (mode == ko
+              ? composer.delegate is HangulComposer : composer.delegate is RomanComposer)
+        }
+        func report(_ mode: String) {
+          im.setValue(mode, forTag: kTextServiceInputModePropertyTag, client: view)
+        }
+        @discardableResult
+        func press(
+          _ key: KeyCode, _ value: String, _ flags: NSEvent.ModifierFlags = [],
+          repeatKey: Bool = false
+        ) -> Bool {
+          let type: NSEvent.EventType = key == .shift ? .flagsChanged : .keyDown
+          let event = NSEvent.keyEvent(
+            with: type, location: .zero, modifierFlags: flags,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil,
+            characters: value, charactersIgnoringModifiers: value, isARepeat: repeatKey,
+            keyCode: UInt16(key.rawValue))!
+          let handled = !control && im.handle(event, client: view)
+          if type == .keyDown {
+            if !control { calls += 1 }
+            if !handled { view.insertText(value, replacementRange: view.selectedRange()) }
+          }
+          return handled
+        }
+
+        // Start on the opposite layout. Do not send a warm-up character.
+        caps.selected = prior
+        report(prior)
+        modes.prepare(im, client: view, activation: true)
+        var ok = view.string.isEmpty
+        if delayed {
+          ok = ok && view.requests == [target] && matches(prior)
+          caps.selected = target
+          modes.selectionNotice(target)
+          // macOS may acknowledge the activated client's selection through
+          // a TIS notification alone. Do not repair the composer in the fixture.
+          if !scenario.hasPrefix("entry-delayed-notice-") { report(target) }
+          ok = ok && view.requests == [target] && view.string.isEmpty && !view.hasMarkedText()
+          view.followRequest = true
+        }
+        ok = ok && matches(target)
+        if scenario == "entry-staged-shift-en" {
+          caps.selected = prior
+          report(prior)
+          modes.remember(prior, from: im)
+          modes.leave(im)
+          modes.testWindow = b
+          let staged = modes.stageFocus(b, from: prior, generation: caps.generation)
+          ok = ok && staged && caps.visibleMode == target
+          // The outgoing controller cannot prove an IMK binding for B.
+          modes.prepare(im, client: view, activation: true)
+        }
+        if scenario.hasPrefix("entry-late-") {
+          // IMK repeats the prior mode even though the selected source stayed put.
+          report(prior)
+        }
+        // B has not activated yet. A first exchange should leave the
+        // already-visible destination in place, even if a direct TIS
+        // selection and a client request would both succeed in the mock.
+        let unbound = scenario.hasPrefix("entry-unbound-")
+        if unbound {
+          caps.selected = prior
+          report(prior)
+          modes.remember(prior, from: im)
+          modes.leave(im)
+          modes.testWindow = b
+          view.directSelection = true
+        }
+        let before = matches(unbound ? prior : target)
+        if before { aligned += 1 }
+        view.requests.removeAll()
+        var expected = target
+        var prefix = ""
+        var expectedCalls = 4
+        if scenario == "entry-protect-en" {
+          press(.shift, "", .shift)
+          press(.ansiA, "A", .shift)
+          press(.space, " ", .shift)
+          press(.shift, "")
+          expectedCalls += 2
+          prefix = "A "
+          ok = ok && view.requests.isEmpty && matches(en) && view.string == prefix
+        } else if !["entry-late-en", "entry-late-ko", "entry-missing-keydown"].contains(scenario) {
+          if scenario == "entry-preedit-ko" {
+            press(.ansiG, "g")
+            expectedCalls += 1
+            prefix = "ㅎ"
+            report(en)
+            ok = ok && matches(ko) && view.hasMarkedText() && view.string == prefix
+          }
+          // Exercise both keyDown-only and flagsChanged → keyDown delivery.
+          let flags =
+            !scenario.hasPrefix("entry-shift-") && !scenario.hasPrefix("entry-unbound-key-")
+          if flags { press(.shift, "", .shift) }
+          let consumed = press(.space, " ", .shift)
+          expectedCalls += 1
+          if scenario == "entry-repeat-en" || unbound {
+            let repeated = press(.space, " ", .shift, repeatKey: true)
+            expectedCalls += 1
+            ok = ok && repeated
+          }
+          if flags { press(.shift, "") }
+          expected = prior
+          ok =
+            ok && consumed && view.requests == (unbound ? [] : [expected]) && matches(expected)
+            && !view.hasMarkedText() && view.string == prefix
+          if scenario == "entry-return-en" {
+            modes.leave(im)
+            modes.testWindow = b
+            modes.prepare(im, client: view, activation: true)
+            ok = ok && matches(en)
+            modes.leave(im)
+            modes.testWindow = a
+            modes.prepare(im, client: view, activation: true)
+            report(en)
+            ok = ok && matches(ko)
+          }
+        }
+        press(.ansiG, "g")
+        let first =
+          matches(expected) && view.hasMarkedText() == (expected == ko)
+          && view.string == prefix + (expected == ko ? "ㅎ" : "g")
+        press(.ansiK, "k")
+        press(.ansiS, "s")
+        press(.space, " ")
+        let output =
+          matches(expected) && !view.hasMarkedText()
+          && view.string == prefix + (expected == ko ? "한 " : "gks ")
+        if output { correctOutput += 1 }
+        if view.string.hasPrefix(" ") { leakedSpace += 1 }
+        if calls == expectedCalls { delivered += 1 }
+        if ok && before && first && output && calls == expectedCalls { passed += 1 }
+      }
+    }
+    print(
+      "coverage", scenario, "before", aligned, "keydown", delivered, "output", correctOutput,
+      "leading-space", leakedSpace)
+    if control {
+      // These two detector checks never enter sync totals. Without a handler
+      // plain Latin looks correct, but Shift+Space inserts a leading space.
+      print("unverified", scenario, 30 - delivered, "/ 30")
+      let plain = scenario == "entry-missing-keydown"
+      allPassed =
+        allPassed && correctOutput == (plain ? 30 : 0)
+        && leakedSpace == (plain ? 0 : 30) && delivered == 0 && passed == 0
+    } else {
+      print("sync", scenario, passed, "/ 30")
+      allPassed = allPassed && passed == 30
+    }
+  }
+  return allPassed
 }
 
 private func focusSelectionCases() -> Bool {
@@ -576,6 +782,7 @@ private func focusSelectionCases() -> Bool {
           view.followRequest = false
           expected = view.directSelection == true ? target : origin
           if scenario.hasPrefix("focus-") {
+            view.followRequest = true
             activate(other)
             boundaryOK = caps.visibleMode == target && matches(target) && view.requests == [target]
           } else {

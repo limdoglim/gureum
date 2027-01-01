@@ -9,6 +9,10 @@
 import Foundation
 import InputMethodKit
 
+#if GUREUM_PREVIEW
+  import Carbon
+#endif
+
 let debugLogging = false
 let debugInputController = false
 let debugSpying = true
@@ -72,6 +76,13 @@ public class InputController: IMKInputController {
       }
     }
     private var pendingSelection: PendingSelection?
+    private var activationRevision: UInt64 = 0
+    private static weak var activeSession: InputController?
+    private var scheduledActivation: UInt64?
+    static var waitingForActivation: Bool {
+      guard let session = activeSession else { return false }
+      return session.scheduledActivation == session.activationRevision
+    }
 
     func endSelection() {
       guard pendingSelection != nil else { return }
@@ -157,6 +168,9 @@ public class InputController: IMKInputController {
   }
 
   private func resetTransitions() {
+    #if GUREUM_PREVIEW
+      activationRevision &+= 1
+    #endif
     WindowModes.shared.invalidate()
     resetForWindowChange()
     InputMethodServer.shared.io?.rollback = nil
@@ -164,14 +178,16 @@ public class InputController: IMKInputController {
   }
 
   override init!(server: IMKServer, delegate: Any!, client inputClient: Any) {
+    #if GUREUM_WINDOW_PROBE
+      WindowModes.shared.trialBoundary("M")
+    #endif
     super.init(server: server, delegate: delegate, client: inputClient)
     guard let inputClient = inputClient as? (IMKTextInput & IMKUnicodeTextInput) else {
       return nil
     }
-    dlog(
-      debugInputController,
-      "**** NEW INPUT CONTROLLER INIT **** WITH SERVER: \(server) / DELEGATE: \(String(describing: delegate)) / CLIENT: \(inputClient) \(inputClient.bundleIdentifier() ?? "nil")"
-    )
+    // Even an unused interpolation of the client can send a synchronous
+    // message back to the editor while it is opening the session.
+    dlog(debugInputController, "New input controller")
     assert(InputMethodServer.shared.server === server)
     receiver = InputReceiver(
       server: server, delegate: delegate, client: inputClient, controller: self)
@@ -182,6 +198,9 @@ public class InputController: IMKInputController {
   }
 
   override public func inputControllerWillClose() {
+    #if GUREUM_PREVIEW
+      activationRevision &+= 1
+    #endif
     WindowModes.shared.leave(self)
     super.inputControllerWillClose()
   }
@@ -227,15 +246,40 @@ extension InputController {  // IMKServerInputHandleEvent
     // sender is (IMKTextInput & IMKUnicodeTextInput & IMTSMSupport)
     let client = asClient(sender)
 
+    #if GUREUM_WINDOW_PROBE
+      if event.type == .keyDown { WindowModes.shared.trialDown(client) }
+    #endif
+    #if GUREUM_PREVIEW
+      var resolvedExchange: String?
+    #endif
     if event.type == .keyDown || event.type == .flagsChanged {
       #if GUREUM_PREVIEW
         if event.type == .flagsChanged && PreviewCaps.shared.inputSelection.bypass {
+          activationRevision &+= 1
           endSelection()
           return false
         }
+        let key = KeyCode(rawValue: Int(event.keyCode))
+        let shortcut = Configuration.shared.inputModeExchangeKey
+        let shiftOnly =
+          shortcut?.0 == .space && shortcut?.1 == .shift
+          && event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            .subtracting(.capsLock) == .shift
+        if event.type == .flagsChanged && shiftOnly && (key == .shift || key == .rightShift) {
+          // Shift alone is not an exchange. Leave any in-flight activation
+          // intact and decide on the next actual key (including Shift+A).
+          WindowModes.shared.requireFocusCheck()
+        } else {
+          activationRevision &+= 1
+          resolvedExchange = WindowModes.shared.prepare(
+            self, client: client, activation: false, modifierOnly: event.type == .flagsChanged,
+            exchangeOnEntry: event.type == .keyDown && key == .space && shiftOnly
+              && !event.isARepeat)
+        }
+      #else
+        WindowModes.shared.prepare(
+          self, client: client, activation: false, modifierOnly: event.type == .flagsChanged)
       #endif
-      WindowModes.shared.prepare(
-        self, client: client, activation: false, modifierOnly: event.type == .flagsChanged)
       if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) {
         WindowModes.shared.invalidate()
       }
@@ -303,6 +347,17 @@ extension InputController {  // IMKServerInputHandleEvent
         ).processed
       case .forward: break
       }
+      #if GUREUM_PREVIEW
+        // A first-key exchange may already have its final layout. Still run
+        // the normal transition filter above so repeats remain consumed.
+        if let resolvedExchange, selection.mode == resolvedExchange,
+          receiver.composer.inputMode == resolvedExchange,
+          PreviewCaps.shared.visibleMode == resolvedExchange
+        {
+          WindowModes.shared.remember(resolvedExchange, from: self)
+          return true
+        }
+      #endif
 
       let result = receiver.input(
         text: event.characters, key: keyCode, modifiers: typingFlags, client: client)
@@ -360,12 +415,18 @@ extension InputController {  // IMKStateSetting
   //! @brief  마우스 이벤트를 잡을 수 있게 한다.
   public override func recognizedEvents(_ sender: Any!) -> Int {
     let client = asClient(sender)
+    #if GUREUM_WINDOW_PROBE
+      WindowModes.shared.trialBoundary("N")
+    #endif
     return Int(receiver.recognizedEvents(client).rawValue)
   }
 
   //! @brief 자판 전환을 감지한다.
   public override func setValue(_ value: Any, forTag tag: Int, client sender: Any) {
     let client = asClient(sender)
+    #if GUREUM_WINDOW_PROBE
+      if tag == kTextServiceInputModePropertyTag { WindowModes.shared.trialBoundary("V") }
+    #endif
     #if GUREUM_PREVIEW
       if tag == kTextServiceInputModePropertyTag, pendingSelection != nil {
         selectionChanged(PreviewCaps.shared.visibleMode)
@@ -374,6 +435,12 @@ extension InputController {  // IMKStateSetting
         {
           return
         }
+      }
+      if tag == kTextServiceInputModePropertyTag, pendingSelection == nil,
+        let mode = value as? String,
+        WindowModes.shared.staleEntryReport(mode, from: self, client: client)
+      {
+        return
       }
       // A delayed report of the previous source must not commit the first
       // jamo if TIS still agrees with the active Hangul composition.
@@ -399,15 +466,67 @@ extension InputController {  // IMKStateSetting
   }
 
   public override func activateServer(_ sender: Any!) {
+    #if GUREUM_WINDOW_PROBE
+      WindowModes.shared.trialBoundary("X")
+    #endif
     resetTransitions()
     dlog(true, "server activated")
     super.activateServer(sender)
     if let client = sender as? (IMKTextInput & IMKUnicodeTextInput), receiver != nil {
-      WindowModes.shared.prepare(self, client: client, activation: true)
+      #if GUREUM_PREVIEW && !GUREUM_WINDOW_TEST
+        // AppKit may activate the next session before WindowServer lists
+        // its window first. Resolve only after the activation RPC returns.
+        // An actual key, another activation or deactivation wins immediately.
+        Self.activeSession = self
+        let revision = activationRevision
+        let generation = PreviewCaps.shared.generation
+        guard !IsSecureEventInputEnabled(), let app = NSWorkspace.shared.frontmostApplication,
+          let bundle = app.bundleIdentifier
+        else { return }
+        let pid = app.processIdentifier
+        client.overrideKeyboard(withKeyboardNamed: Configuration.shared.overridingKeyboardName)
+        scheduledActivation = revision
+        weak var activated = self
+        func bind(recheck: Bool) {
+          guard let session = Self.activeSession, session.scheduledActivation == revision,
+            session === activated, session.activationRevision == revision
+          else { return }
+          session.scheduledActivation = nil
+          guard PreviewCaps.shared.generation == generation, !IsSecureEventInputEnabled(),
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+            let receiver = session.receiver, !receiver.inputting
+          else { return }
+          let window = FrontWindow.current(for: bundle)
+          if !recheck && (window == nil || WindowModes.shared.isCurrentWindow(window)) {
+            // A new editor can still see the outgoing document on the first
+            // sample. Give WindowServer one more chance to publish the move.
+            session.scheduledActivation = revision
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(50)) {
+              bind(recheck: true)
+            }
+            return
+          }
+          guard let window, window.pid == pid, PreviewCaps.shared.visibleMode != nil,
+            receiver.inputClient.bundleIdentifier() == bundle,
+            Self.activeSession === session, session.activationRevision == revision,
+            PreviewCaps.shared.generation == generation,
+            FrontWindow.current(for: bundle) == window
+          else { return }
+          WindowModes.shared.prepare(session, client: receiver.inputClient, activation: true)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(35)) {
+          bind(recheck: false)
+        }
+      #else
+        WindowModes.shared.prepare(self, client: client, activation: true)
+      #endif
     }
   }
 
   public override func deactivateServer(_ sender: Any!) {
+    #if GUREUM_WINDOW_PROBE
+      WindowModes.shared.trialBoundary("D")
+    #endif
     resetTransitions()
     WindowModes.shared.leave(self)
     dlog(true, "server deactivating")
