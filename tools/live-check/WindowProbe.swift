@@ -116,13 +116,15 @@ private enum Probe {
   let result = NSTextField(labelWithString: "")
   let imk = NSTextField(labelWithString: "")
   let layers = NSTextField(labelWithString: "")
-  let rows = (0..<5).map { _ in NSTextField(labelWithString: "") }
+  let notices = NSTextField(labelWithString: "")
+  let rows = (0..<7).map { _ in NSTextField(labelWithString: "") }
   let name: String
   weak var other: Trial?
   private var focusedAt = ProcessInfo.processInfo.systemUptime
   private var revision = 0
   private var first = "-"
-  private let labels = ["Focus", "Live", "g down", "After g", "Commit"]
+  private let labels = ["Focus", "Live", "g down", "After g", "g +80ms", "Commit", "End +80ms"]
+  private var changes: [String] = []
   private enum Phase: Int { case focus, first, commit }
   private var pending: (nonce: String, phase: Phase, step: Int, start: TimeInterval)?
   private var replies = ["?", "?", "?"]
@@ -136,7 +138,7 @@ private enum Probe {
 
   init(_ name: String, origin: NSPoint, width: CGFloat, original: String) {
     self.name = name
-    let height = 486.0
+    let height = 556.0
     window = NSWindow(
       contentRect: NSRect(origin: origin, size: NSSize(width: width, height: height)),
       styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -197,20 +199,35 @@ private enum Probe {
       label(labels[i] + "    —", 194 + 24 * CGFloat(i), mono: true, control: rows[i])
       rows[i].setAccessibilityIdentifier(name + "." + labels[i])
     }
-    label("First —     Marked —     Result —", 318, size: 13, control: result)
-    label("Only g, k, s, Space and Shift + Space. Clear to retry.", 350, control: status)
-    label("IMK delegate / mode / TIS @ms    •    ? means no matching reply", 376, size: 11)
-    label("", 397, size: 10, mono: true, control: imk)
+    label("First —     Marked —     Result —", 366, size: 13, control: result)
+    label("Only g, k, s, Space and Shift + Space. Clear to retry.", 398, control: status)
+    label("IMK delegate / mode / TIS @ms    •    ? means no matching reply", 424, size: 11)
+    label("", 445, size: 10, mono: true, control: imk)
     imk.setAccessibilityIdentifier(name + ".IMK")
     renderReplies()
-    label("", 415, size: 10, mono: true, control: layers)
-    label("Original source " + original, 442)
-    button("Activate trial", #selector(activateTrial), width - 320, 145, 428)
-    button("Restore & Quit", #selector(quit), width - 173, 160, 428)
+    label("", 463, size: 10, mono: true, control: layers)
+    label("", 481, size: 10, mono: true, control: notices)
+    label("Original source " + original, 512)
+    button("Activate trial", #selector(activateTrial), width - 320, 145, 498)
+    button("Restore & Quit", #selector(quit), width - 173, 160, 498)
     title.stringValue = name
     DistributedNotificationCenter.default().addObserver(
       self, selector: #selector(receive(_:)),
       name: Probe.reply, object: nil, suspensionBehavior: .deliverImmediately)
+    DistributedNotificationCenter.default().addObserver(
+      self, selector: #selector(selectionChanged(_:)),
+      name: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
+      object: nil, suspensionBehavior: .deliverImmediately)
+  }
+
+  // Notification delivery can lag the source change. Only sample our own
+  // foreground trial, never the notification payload or another app's source.
+  @objc private func selectionChanged(_ note: Notification) {
+    guard ready, let source = Layout.current() else { return }
+    let elapsed = Int((ProcessInfo.processInfo.systemUptime - focusedAt) * 1000)
+    changes.append(Layout.label(source.identifier) + "@\(elapsed)")
+    changes = Array(changes.suffix(4))
+    notices.stringValue = "TIS notices ms " + changes.joined(separator: "  ")
   }
 
   private func renderReplies() {
@@ -226,7 +243,7 @@ private enum Probe {
     pending = (nonce, phase, field.step, ProcessInfo.processInfo.systemUptime)
     // Post outside keyDown, without waiting for the input method. Older
     // versions have no responder. Missing replies remain explicitly unknown.
-    for delay in [0, 70, 230] {
+    for delay in (phase == .focus ? [0, 70, 230, 500] : [0, 70, 230]) {
       DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) { [weak self] in
         guard let self, self.ready, self.pending?.nonce == nonce,
           self.pending?.step == self.field.step
@@ -301,7 +318,10 @@ private enum Probe {
   func focus() {
     guard window.isKeyWindow else { return }
     _ = window.makeFirstResponder(field)
+    revision += 1
     focusedAt = ProcessInfo.processInfo.systemUptime
+    changes.removeAll()
+    notices.stringValue = "TIS notices ms —"
     snapshot(0)
     snapshot(1)
     request(.focus)
@@ -341,7 +361,7 @@ private enum Probe {
     replies[2] = "?"
     renderReplies()
     first = "-"
-    for i in 2...4 { rows[i].stringValue = labels[i] + "    —" }
+    for i in 2..<rows.count { rows[i].stringValue = labels[i] + "    —" }
     result.stringValue = "First —     Marked —     Result —"
     status.stringValue = "Ready for g, k, s and Space"
     snapshot(1)
@@ -369,7 +389,7 @@ private enum Probe {
     replies[1] = "?"
     replies[2] = "?"
     renderReplies()
-    for i in 3...4 { rows[i].stringValue = labels[i] + "    —" }
+    for i in 3..<rows.count { rows[i].stringValue = labels[i] + "    —" }
     first = "-"
     snapshot(2)
   }
@@ -377,14 +397,19 @@ private enum Probe {
   func observe(_ step: Int) {
     guard ready else { return }
     let current = revision
-    func sample() {
+    func sample(delayed: Bool) {
       guard self.ready, self.revision == current, self.field.step == step else { return }
       let kind = Fixture.classify(self.field.string, marked: self.field.hasMarkedText())
       if step == 1 {
-        self.first = kind
-        self.snapshot(3)
+        if !delayed { self.first = kind }
+        self.snapshot(delayed ? 4 : 3)
       } else if step == Fixture.keys.count {
-        self.snapshot(4)
+        self.snapshot(delayed ? 6 : 5)
+      }
+      if delayed {
+        let row = self.rows[step == 1 ? 4 : 6]
+        row.stringValue += "  " + kind
+        return
       }
       let marked = self.field.sawMarked ? "yes" : "no"
       let outcome = step == Fixture.keys.count ? kind : "…"
@@ -392,12 +417,12 @@ private enum Probe {
       self.status.stringValue =
         step == Fixture.keys.count ? "Complete · g starts the next trial" : "Key \(step) of 4"
     }
-    sample()
+    sample(delayed: false)
     if step == 1 { request(.first) }
     if step == Fixture.keys.count { request(.commit) }
     // Catch a delayed IMK commit only while the same trial still owns focus.
     if step == 1 || step == Fixture.keys.count {
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { sample() }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { sample(delayed: true) }
     }
   }
 }
@@ -453,7 +478,7 @@ private enum Probe {
     main.submenu = submenu
     NSApp.mainMenu = menu
     let width = min(550, floor((frame.width - 36) / 2))
-    let anchor = NSPoint(x: frame.midX - width - 6, y: frame.midY - 250)
+    let anchor = NSPoint(x: frame.midX - width - 6, y: frame.midY - 290)
     for (index, name) in ["A", "B"].enumerated() {
       let origin = NSPoint(x: anchor.x + CGFloat(index) * (width + 12), y: anchor.y)
       let trial = Trial(

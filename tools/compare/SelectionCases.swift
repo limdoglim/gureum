@@ -179,6 +179,7 @@ private func focusSelectionCases() -> Bool {
     "notification-only", "stale-roman-delegate", "stale-hangul-delegate", "restore-echo",
     "escape-roman-on", "escape-roman-off", "codex-from-abc",
     "first-bind-en", "first-bind-ko", "first-bind-denied",
+    "focus-bind-en", "focus-bind-ko", "focus-override-en", "focus-override-ko",
   ]
   let caps = PreviewCaps.shared
   let modes = WindowModes.shared
@@ -378,19 +379,34 @@ private func focusSelectionCases() -> Bool {
         case "stale-hangul-delegate":
           composer.delegate = composer.hangulComposer
           expected = en
-        case "first-bind-en", "first-bind-ko", "first-bind-denied":
-          // A new IMK client may bind only when the first character arrives.
-          // Its selectMode response is deferred until after that key returns.
-          // The TIS boundary can succeed immediately or reject the request.
-          let korean = scenario == "first-bind-ko"
+        case "first-bind-en", "first-bind-ko", "first-bind-denied",
+          "focus-bind-en", "focus-bind-ko", "focus-override-en", "focus-override-ko":
+          // The initial focus sample above belongs to A. Measure B separately
+          // before its first key, with and without an IMK activation callback.
+          let korean = scenario.hasSuffix("-ko")
+          let target = korean ? ko : en
+          let origin = korean ? en : ko
           if korean { WindowModeSettings.setRule(.newKorean, for: app) }
-          caps.selected = korean ? en : ko
-          report(korean ? en : ko)
+          caps.selected = origin
+          report(origin)
           modes.leave(im)
           modes.testWindow = other
           view.directSelection = scenario != "first-bind-denied"
           view.followRequest = false
-          expected = scenario == "first-bind-en" ? en : ko
+          expected = view.directSelection == true ? target : origin
+          if scenario.hasPrefix("focus-") {
+            activate(other)
+            boundaryOK = caps.visibleMode == target && matches(target) && view.requests == [target]
+          } else {
+            boundaryOK = caps.visibleMode == origin && view.requests.isEmpty
+          }
+          sample("focus-b")
+          if scenario.hasPrefix("focus-override-") {
+            // A system restore and a manual choice can look identical here.
+            // Do not claim a rule hit when following the newer visible source.
+            caps.selected = origin
+            expected = origin
+          }
         case "late-restore", "unconfirmed-restore", "post-commit-restore", "restore-echo":
           caps.selected = ko
           report(ko)
@@ -413,10 +429,10 @@ private func focusSelectionCases() -> Bool {
         let firstOK =
           matches(expected) && (delayedShortcut || caps.visibleMode == expected)
           && (expected == ko ? view.hasMarkedText() && view.string == "ㅎ" : view.string == "g")
-        if scenario.hasPrefix("first-bind-") {
-          let requested = scenario == "first-bind-ko" ? ko : en
-          boundaryOK = view.requests == [requested]
-          if view.directSelection == true {
+        if scenario.hasPrefix("first-bind-") || scenario.hasPrefix("focus-") {
+          let requested = scenario.hasSuffix("-ko") ? ko : en
+          boundaryOK = boundaryOK && view.requests == [requested]
+          if scenario.hasPrefix("first-bind-") && view.directSelection == true {
             caps.selected = requested
             report(requested)
           }
