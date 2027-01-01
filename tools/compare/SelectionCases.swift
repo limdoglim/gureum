@@ -27,6 +27,15 @@ final class PreviewCaps {
     return selected
   }
   var generation: UInt64 = 0
+  func selectWindowMode(
+    _ mode: String, from previous: String, window: FrontWindow, client: IMKTextInput
+  ) {
+    guard visibleMode == previous, WindowModes.shared.testWindow == window,
+      let view = client as? SelectionClient
+    else { return }
+    view.requests.append(mode)
+    if view.directSelection ?? view.followRequest { selected = mode }
+  }
   var lockOverride: Bool?
   func inputBegan() -> Bool? { lockOverride }
 }
@@ -146,6 +155,7 @@ func selectionCases() -> Bool {
 // Only this synthetic client can acknowledge a request synchronously. The old
 // and new controllers see the same selection/callback schedule.
 final class SelectionClient: MockInputClient {
+  var directSelection: Bool?
   var followRequest = false
   var requests = [String]()
 
@@ -168,6 +178,7 @@ private func focusSelectionCases() -> Bool {
     "post-commit-restore", "rapid-window", "jump-focus",
     "notification-only", "stale-roman-delegate", "stale-hangul-delegate", "restore-echo",
     "escape-roman-on", "escape-roman-off", "codex-from-abc",
+    "first-bind-en", "first-bind-ko", "first-bind-denied",
   ]
   let caps = PreviewCaps.shared
   let modes = WindowModes.shared
@@ -367,6 +378,19 @@ private func focusSelectionCases() -> Bool {
         case "stale-hangul-delegate":
           composer.delegate = composer.hangulComposer
           expected = en
+        case "first-bind-en", "first-bind-ko", "first-bind-denied":
+          // A new IMK client may bind only when the first character arrives.
+          // Its selectMode response is deferred until after that key returns.
+          // The TIS boundary can succeed immediately or reject the request.
+          let korean = scenario == "first-bind-ko"
+          if korean { WindowModeSettings.setRule(.newKorean, for: app) }
+          caps.selected = korean ? en : ko
+          report(korean ? en : ko)
+          modes.leave(im)
+          modes.testWindow = other
+          view.directSelection = scenario != "first-bind-denied"
+          view.followRequest = false
+          expected = scenario == "first-bind-en" ? en : ko
         case "late-restore", "unconfirmed-restore", "post-commit-restore", "restore-echo":
           caps.selected = ko
           report(ko)
@@ -389,6 +413,14 @@ private func focusSelectionCases() -> Bool {
         let firstOK =
           matches(expected) && (delayedShortcut || caps.visibleMode == expected)
           && (expected == ko ? view.hasMarkedText() && view.string == "ㅎ" : view.string == "g")
+        if scenario.hasPrefix("first-bind-") {
+          let requested = scenario == "first-bind-ko" ? ko : en
+          boundaryOK = view.requests == [requested]
+          if view.directSelection == true {
+            caps.selected = requested
+            report(requested)
+          }
+        }
         if delayedShortcut {
           caps.selected = expected
           report(expected)

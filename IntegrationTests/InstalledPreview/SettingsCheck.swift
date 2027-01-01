@@ -133,7 +133,7 @@ enum SettingsCheck {
     guard env["GITHUB_ACTIONS"] == "true", env["RUNNER_ENVIRONMENT"] == "github-hosted",
       env["GITHUB_REPOSITORY"] == "limdoglim/gureum",
       let version = env["VERSION"],
-      ["3", "4", "5", "6", "7", "8", "9", "10", "11"].contains(version)
+      ["3", "4", "5", "6", "7", "8", "9", "10", "11", "12"].contains(version)
     else { throw Failure("requires a disposable hosted Mac with a supported settings bundle") }
     guard AXIsProcessTrusted() else {
       throw Failure("AX access unavailable, no permission requested")

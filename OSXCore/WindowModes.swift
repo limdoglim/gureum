@@ -208,10 +208,13 @@ final class WindowModes {
       guard moved || activation || rebind else { return }
       restoring = true
       defer { restoring = false }
-      controller.requestMode(mode, client: client)
-      // selectMode can synchronously re-enter IMK or return before TIS has
-      // changed. Follow only the selection visible in this same binding.
-      if owner === controller, history.active == key, let actual = PreviewCaps.shared.visibleMode {
+      controller.endSelection()
+      PreviewCaps.shared.selectWindowMode(mode, from: visible, window: key, client: client)
+      // Activation can synchronously re-enter IMK. Never assume the selection
+      // succeeded or apply it to a different editor.
+      if owner === controller, history.active == key, resolve(client) == key,
+        let actual = PreviewCaps.shared.visibleMode
+      {
         controller.followSelection(actual, client: client)
       }
     #else

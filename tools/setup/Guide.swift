@@ -182,7 +182,7 @@ struct Guide: View {
           if verified || confirmedApp?.isEqual(app) != true { stale = !verified }
           if verified {
             if retry {
-              hint = "구름 미리보기 11이 실행 중입니다. 다시 시작하지 않아도 됩니다."
+              hint = "구름 미리보기 12이 실행 중입니다. 다시 시작하지 않아도 됩니다."
               error = ""
             }
             confirmedApp = app
@@ -411,7 +411,7 @@ struct Guide: View {
           Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 43, height: 43)
           VStack(alignment: .leading, spacing: 3) {
             Text("구름").font(.title2.bold())
-            Text("미리보기 11").font(.caption).foregroundStyle(.secondary)
+            Text("미리보기 12").font(.caption).foregroundStyle(.secondary)
           }
         }.padding(.bottom, 21)
         ForEach(Page.allCases) { p in
@@ -651,7 +651,7 @@ struct Guide: View {
       }
       VStack(alignment: .leading, spacing: 13) {
         row(
-          1, installed ? (stale ? "구름만 다시 시작하세요" : "구름 미리보기 11 설치됨") : "입력기 설치",
+          1, installed ? (stale ? "구름만 다시 시작하세요" : "구름 미리보기 12 설치됨") : "입력기 설치",
           stale
             ? "입력 중인 글자를 확정하세요. 구름 자판은 잠시 ABC로 바뀝니다. 다른 앱은 열린 채로 유지됩니다."
             : installed

@@ -58,6 +58,7 @@
       receive(version: "old")
       receive(version: "1.13.3-preview.9")
       receive(version: "1.13.3-preview.10")
+      receive(version: "1.13.3-preview.11")
       precondition(
         !reply.ready && reply.directCaps == nil && reply.capsLatch == nil && reply.jumpSender == nil
       )

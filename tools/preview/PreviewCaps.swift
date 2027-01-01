@@ -1,5 +1,6 @@
 import AppKit
 import Carbon
+import InputMethodKit
 import os.log
 
 private func capsProbe(_ message: @autoclosure () -> String) {
@@ -71,6 +72,24 @@ final class PreviewCaps: NSObject {
       withProperties: [kTISPropertyInputSourceID as String: layout.rawValue] as NSDictionary,
       includeAllInstalled: false
     )?.first { $0.enabled && $0.identifier == layout.rawValue }
+  }
+
+  // IMK may first bind an editor inside its first keyDown. A selectMode
+  // request to that client can be applied only after it has returned, leaving
+  // half a syllable in the previous layout. Select only an enabled Preview
+  // layout, rechecking both the actual source and focused window first.
+  func selectWindowMode(
+    _ mode: String, from previous: String, window: FrontWindow, client: IMKTextInput
+  ) {
+    guard mode != previous, let layout = GureumInputSource(rawValue: mode),
+      layout == .han2 || layout == .qwerty, let target = source(layout),
+      client.bundleIdentifier() == window.bundle,
+      FrontWindow.current(for: window.bundle) == window,
+      visibleMode == previous
+    else { return }
+    // This is not a physical toggle. Do not change the Caps Lock generation
+    // or enqueue a second request if macOS declines. The caller checks TIS.
+    _ = TISSelectInputSource(target)
   }
 
   func start() {

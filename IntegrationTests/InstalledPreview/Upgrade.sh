@@ -1,12 +1,12 @@
 #!/bin/bash
-# Called only between the hosted preview.5 registration and preview.11 typing tests.
+# Called only between the hosted preview.5 registration and preview.12 typing tests.
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
-[[ ${GITHUB_REPOSITORY:-} == limdoglim/gureum && ${VERSION:-} == 11 && $# == 2 ]]
+[[ ${GITHUB_REPOSITORY:-} == limdoglim/gureum && ${VERSION:-} == 12 && $# == 2 ]]
 work=$1
 package=$2
 [[ "$work" =~ ^/tmp/gureum-installed\.[A-Za-z0-9]{8}$ && ! -L "$work" && -f "$work/original" ]]
-[[ "$package" == "$work/GureumPreview-1.13.3-preview.11" && ! -L "$package" ]]
+[[ "$package" == "$work/GureumPreview-1.13.3-preview.12" && ! -L "$package" ]]
 app="$HOME/Library/Input Methods/GureumPreview.app"
 bundle="$package/Gureum.app"
 source="$bundle/Contents/Resources/GureumPreview.app"
