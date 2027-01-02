@@ -67,9 +67,11 @@ private final class RuleListQA: NSObject, NSApplicationDelegate {
     let notes = URL(fileURLWithPath: "/System/Applications/Notes.app")
     var data = initial.keys.map { id in
       RuleApp(
-        id: id, name: names[id] ?? ("Editor " + (id.split(separator: ".").last ?? "")),
+        id: id, name: names[id] ?? "Editor",
         url: id == missing ? nil : (id == a || id == b ? notes : text),
-        running: [a, b, codex, kakao].contains(id))
+        running: [a, b, codex, kakao].contains(id),
+        category: id == missing
+          ? .missing : id.hasPrefix("org.test.editor.") ? .development : .office)
     }
     data.append(RuleApp(id: "org.test.running", name: "실행 중 편집기", url: text, running: true))
     return data
@@ -96,6 +98,66 @@ private final class RuleListQA: NSObject, NSApplicationDelegate {
         && prefs.rules["org.test.future"] == "futureRule")
   }
 
+  static func testGroups(_ store: FixtureStore, _ prefs: Preferences, _ catalog: [String: RuleApp])
+  {
+    let rows = SavedRule.rows(initial, apps: catalog, search: "", filter: nil, ascending: true)
+    for mode in RuleGrouping.allCases {
+      let grouped = RuleSection.sections(rows, by: mode)
+      let keys = grouped.flatMap(\.families).flatMap(\.rows).map(\.id)
+      precondition(keys.count == initial.count && Set(keys) == Set(initial.keys))
+    }
+    let groups = RuleSection.sections(rows, by: .category)
+    let editors = groups.first { $0.id == RuleCategory.development.rawValue }!
+    precondition(editors.families.count == 1 && editors.rows.count == 92)
+    precondition(editors.families[0].summary == "동작 혼합")
+    let all = RuleDraft(apps: rows.map(\.app), snapshot: initial)
+    precondition(all.suggested == all.ids.subtracting(["org.test.future"]))
+    let filtered = SavedRule.rows(
+      initial, apps: catalog, search: "개발", filter: .newKorean, ascending: false)
+    let partial = RuleSection.sections(filtered, by: .category)
+    precondition(partial.count == 1 && partial[0].rows.count == 23)
+    let draft = RuleDraft(apps: partial[0].rows.map(\.app), snapshot: initial)
+    let exception = filtered[0].id
+    let chosen = draft.limiting(to: draft.ids.subtracting([exception]).union([a]))
+    precondition(
+      chosen.ids.count == 22 && !chosen.ids.contains(a) && !chosen.ids.contains(exception))
+    var live = catalog
+    for i in 1...45 {
+      let id = "org.qa.fresh.\(i)"
+      live[id] = RuleApp(
+        id: id, name: i == 1 ? " EDITOR " : "Editor", url: nil, running: true,
+        category: .development)
+    }
+    let menu = RuleSection.available(live, saved: initial)
+    let dev = menu.first { $0.id == RuleCategory.development.rawValue }!
+    precondition(dev.families.count == 1 && dev.rows.count == 45)
+    precondition(menu.flatMap(\.rows).allSatisfy { initial[$0.id] == nil })
+    precondition(
+      RuleCategory.classify(id: "com.apple.Safari", category: nil, located: true) == .web)
+    precondition(
+      RuleCategory.classify(id: "com.apple.Safari.copy", category: nil, located: true) == .other)
+    precondition(RuleCategory.classify(id: kakao, category: nil, located: false) == .missing)
+    precondition(
+      RuleCategory.classify(
+        id: "org.test", category: "public.app-category.developer-tools", located: true)
+        == .development)
+    precondition(store.writes == 0)
+    precondition(prefs.applyRule("enterKorean", to: chosen.ids, matching: chosen.snapshot))
+    precondition(store.writes == 1 && prefs.rules.count == 100)
+    for (id, raw) in initial {
+      precondition(prefs.rules[id] == (chosen.ids.contains(id) ? "enterKorean" : raw))
+    }
+    precondition(!prefs.applyRule("standard", to: draft.ids, matching: draft.snapshot))
+    precondition(store.writes == 1)
+    precondition(prefs.applyRule("standard", to: chosen.ids, matching: prefs.rules))
+    precondition(prefs.rules == initial.filter { !chosen.ids.contains($0.key) })
+    precondition(prefs.applyRule("newKorean", to: chosen.ids, matching: prefs.rules))
+    precondition(prefs.rules == initial && store.writes == 3)
+    print(
+      "PASS 92 same-name saved IDs and 45 running, 3 grouping modes, 23 matched, 1 exception, 22 changed/reset, stale edit rejected"
+    )
+  }
+
   static func test(_ store: FixtureStore, _ prefs: Preferences) {
     let map = Dictionary(uniqueKeysWithValues: apps.map { ($0.id, $0) })
     func rows(_ query: String = "", _ rule: RuleBehavior? = nil, _ asc: Bool = true) -> [SavedRule]
@@ -112,6 +174,7 @@ private final class RuleListQA: NSObject, NSApplicationDelegate {
       precondition(rows("", rule).count == initial.values.filter { $0 == rule.rawValue }.count)
     }
     precondition(store.writes == 0 && prefs.rules == initial)
+    testGroups(store, prefs, map)
     func edit(_ id: String, _ value: String) {
       let before = prefs.rules
       precondition(prefs.applyRule(value, to: [id], matching: before))

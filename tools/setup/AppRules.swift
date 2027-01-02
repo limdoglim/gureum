@@ -31,6 +31,47 @@ enum RuleBehavior: String, CaseIterable {
   }
 }
 
+// Classification is presentation metadata only. Never infer a bundle ID or a
+// runtime rule from a title, category, path, or bundle identifier prefix.
+enum RuleCategory: String, CaseIterable {
+  case development = "개발·터미널"
+  case web = "웹 브라우저"
+  case chat = "메신저·소셜"
+  case office = "문서·업무"
+  case media = "디자인·미디어"
+  case utilities = "유틸리티"
+  case other = "기타"
+  case missing = "위치 확인 필요"
+
+  static func classify(id: String, category: String?, located: Bool) -> Self {
+    guard located else { return .missing }
+    switch id {
+    case "com.apple.Terminal", "com.googlecode.iterm2", "com.microsoft.VSCode",
+      "com.apple.dt.Xcode", "com.openai.codex", "com.mitchellh.ghostty":
+      return .development
+    case "com.apple.Safari", "com.google.Chrome", "org.mozilla.firefox",
+      "com.microsoft.edgemac", "com.brave.Browser", "company.thebrowser.Browser":
+      return .web
+    case "com.kakao.KakaoTalkMac", "com.tinyspeck.slackmacgap", "com.apple.MobileSMS",
+      "com.microsoft.teams2", "ru.keepcoder.Telegram":
+      return .chat
+    default: break
+    }
+    switch category {
+    case "public.app-category.developer-tools": return .development
+    case "public.app-category.social-networking": return .chat
+    case "public.app-category.productivity", "public.app-category.business",
+      "public.app-category.education", "public.app-category.reference":
+      return .office
+    case "public.app-category.graphics-design", "public.app-category.photography",
+      "public.app-category.music", "public.app-category.video":
+      return .media
+    case "public.app-category.utilities": return .utilities
+    default: return .other
+    }
+  }
+}
+
 /// Identity always comes from the saved dictionary key, including when an
 /// app is offline, uninstalled or has the same display name as another app.
 struct RuleApp: Identifiable {
@@ -38,6 +79,13 @@ struct RuleApp: Identifiable {
   let name: String
   let url: URL?
   let running: Bool
+  var category: RuleCategory = .other
+
+  var nameKey: String {
+    name.trimmingCharacters(in: .whitespacesAndNewlines)
+      .folding(
+        options: [.caseInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+  }
 
   static func ordered(_ a: Self, _ b: Self) -> Bool {
     let order = a.name.localizedStandardCompare(b.name)
@@ -53,7 +101,12 @@ struct RuleApp: Identifiable {
     let display =
       running?.localizedName ?? url.map { FileManager.default.displayName(atPath: $0.path) }
     let name = display.map { $0.hasSuffix(".app") ? String($0.dropLast(4)) : $0 }
-    return Self(id: id, name: name ?? "앱을 찾을 수 없음", url: url, running: running != nil)
+    let declared = url.flatMap {
+      Bundle(url: $0)?.infoDictionary?["LSApplicationCategoryType"] as? String
+    }
+    let category = RuleCategory.classify(id: id, category: declared, located: url != nil)
+    return Self(
+      id: id, name: name ?? "앱을 찾을 수 없음", url: url, running: running != nil, category: category)
   }
 }
 
@@ -70,10 +123,13 @@ struct SavedRule: Identifiable {
     let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
     let rows = rules.compactMap { id, raw -> Self? in
       guard filter == nil || raw == filter?.rawValue else { return nil }
-      let app = apps[id] ?? RuleApp(id: id, name: "앱을 찾을 수 없음", url: nil, running: false)
+      let app =
+        apps[id]
+        ?? RuleApp(id: id, name: "앱을 찾을 수 없음", url: nil, running: false, category: .missing)
       guard
         query.isEmpty || id.localizedStandardContains(query)
           || app.name.localizedStandardContains(query)
+          || app.category.rawValue.localizedStandardContains(query)
       else { return nil }
       return Self(app: app, raw: raw)
     }
@@ -83,13 +139,79 @@ struct SavedRule: Identifiable {
   }
 }
 
+enum RuleGrouping: String, CaseIterable {
+  case category = "분류별"
+  case behavior = "동작별"
+  case name = "이름별"
+}
+
+struct RuleFamily: Identifiable {
+  let id: String
+  let rows: [SavedRule]
+  var title: String { rows[0].app.name }
+  var summary: String {
+    guard rows.allSatisfy({ $0.raw == rows[0].raw }) else { return "동작 혼합" }
+    return rows[0].behavior?.title ?? "알 수 없음"
+  }
+
+  // Retain the user's sort order, independent of dictionary iteration order.
+  static func fold(_ rows: [SavedRule]) -> [Self] {
+    var seen = Set<String>()
+    let members = Dictionary(grouping: rows) { $0.app.nameKey }
+    return rows.compactMap {
+      let key = $0.app.nameKey
+      guard seen.insert(key).inserted, let group = members[key] else { return nil }
+      return Self(id: key, rows: group)
+    }
+  }
+}
+
+struct RuleSection: Identifiable {
+  let id: String
+  let rows: [SavedRule]
+  var families: [RuleFamily] { RuleFamily.fold(rows) }
+
+  // The input is already filtered. No action may reach hidden rows.
+  static func sections(_ rows: [SavedRule], by grouping: RuleGrouping) -> [Self] {
+    let keys: [String]
+    let buckets: [String: [SavedRule]]
+    switch grouping {
+    case .name: return rows.isEmpty ? [] : [Self(id: "앱 이름", rows: rows)]
+    case .category:
+      keys = RuleCategory.allCases.map(\.rawValue)
+      buckets = Dictionary(grouping: rows) { $0.app.category.rawValue }
+    case .behavior:
+      keys = RuleBehavior.allCases.map(\.title) + ["알 수 없음"]
+      buckets = Dictionary(grouping: rows) { $0.behavior?.title ?? "알 수 없음" }
+    }
+    return keys.compactMap { key in buckets[key].map { Self(id: key, rows: $0) } }
+  }
+
+  static func available(_ catalog: [String: RuleApp], saved: [String: String]) -> [Self] {
+    let running = catalog.values.filter { $0.running && saved[$0.id] == nil }
+      .sorted(by: RuleApp.ordered).map { SavedRule(app: $0, raw: "standard") }
+    return sections(running, by: .category)
+  }
+}
+
 private typealias RuleState<T> = SwiftUI.State<T>
 
-private struct RuleDraft: Identifiable {
+struct RuleDraft: Identifiable {
   let id = UUID()
   let apps: [RuleApp]
   let snapshot: [String: String]
   var ids: Set<String> { Set(apps.map(\.id)) }
+  var suggested: Set<String> {
+    // Bulk edits do not silently replace unrecognised future rules.
+    Set(
+      apps.compactMap { app in
+        if let raw = snapshot[app.id], RuleBehavior(rawValue: raw) == nil { return nil }
+        return app.id
+      })
+  }
+  func limiting(to chosen: Set<String>) -> Self {
+    Self(apps: apps.filter { chosen.contains($0.id) }, snapshot: snapshot)
+  }
 }
 
 private struct AppIdentity: View {
@@ -115,13 +237,16 @@ private struct AppIdentity: View {
 
 private struct RuleEditor: View {
   let draft: RuleDraft
-  let save: (RuleBehavior) -> Void
+  let save: (RuleBehavior, RuleDraft) -> Void
   @Environment(\.dismiss) private var dismiss
   @RuleState private var choice: RuleBehavior?
+  @RuleState private var included: Set<String>
+  @RuleState private var confirmingReset = false
 
-  init(draft: RuleDraft, save: @escaping (RuleBehavior) -> Void) {
+  init(draft: RuleDraft, save: @escaping (RuleBehavior, RuleDraft) -> Void) {
     self.draft = draft
     self.save = save
+    _included = RuleState(initialValue: draft.apps.count == 1 ? draft.ids : draft.suggested)
     let value = draft.apps.count == 1 ? draft.snapshot[draft.apps[0].id] : nil
     _choice = RuleState(
       initialValue: value == "standard" ? nil : value.flatMap(RuleBehavior.init(rawValue:)))
@@ -132,16 +257,40 @@ private struct RuleEditor: View {
       if draft.apps.count == 1 {
         AppIdentity(app: draft.apps[0])
       } else {
-        Text("선택한 앱 \(draft.apps.count)개 변경").font(.title3.bold())
+        HStack {
+          Text("적용 대상 \(included.count) / \(draft.apps.count)").font(.title3.bold())
+          Spacer()
+          Button("모두 선택") { included = draft.ids }
+          Button("선택 해제") { included.removeAll() }
+        }
+        Text("체크한 번들 ID에만 적용합니다. 예외로 둘 앱은 체크를 해제하세요.")
+          .font(.callout).foregroundStyle(.secondary)
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 8) {
-            ForEach(draft.apps) { AppIdentity(app: $0) }
+            ForEach(draft.apps) { app in
+              HStack {
+                Toggle(
+                  app.id,
+                  isOn: Binding(
+                    get: { included.contains(app.id) },
+                    set: { checked in
+                      if checked { included.insert(app.id) } else { included.remove(app.id) }
+                    })
+                ).toggleStyle(.checkbox).labelsHidden()
+                AppIdentity(app: app)
+                let raw = draft.snapshot[app.id] ?? "standard"
+                Text(RuleBehavior(rawValue: raw)?.title ?? "알 수 없음").font(.caption)
+              }
+            }
           }
-        }.frame(height: 95)
+        }.frame(height: 155)
       }
       Divider()
       Picker("창을 선택할 때", selection: $choice) {
         Text("동작 선택").tag(nil as RuleBehavior?)
+        if draft.apps.count > 1 && draft.apps.allSatisfy({ draft.snapshot[$0.id] != nil }) {
+          Text("규칙 삭제 · 기본값 복원").tag(Optional(RuleBehavior.standard))
+        }
         ForEach(RuleBehavior.allCases.filter { $0 != .standard }, id: \.self) { behavior in
           Text(behavior.title).tag(Optional(behavior))
         }
@@ -155,11 +304,22 @@ private struct RuleEditor: View {
       HStack {
         Spacer()
         Button("취소") { dismiss() }.keyboardShortcut(.cancelAction)
-        Button(draft.apps.count == 1 ? "저장" : "\(draft.apps.count)개 앱에 적용") {
-          if let choice { save(choice) }
-        }.keyboardShortcut(.defaultAction).disabled(choice == nil || choice == .standard)
+        Button(draft.apps.count == 1 ? "저장" : "\(included.count)개 앱에 적용") {
+          if choice == .standard {
+            confirmingReset = true
+          } else if let choice {
+            save(choice, draft.limiting(to: included))
+          }
+        }.keyboardShortcut(.defaultAction).disabled(
+          choice == nil || included.isEmpty)
       }
     }.padding(22).frame(width: 445)
+      .alert("선택한 앱 \(included.count)개의 규칙을 삭제할까요?", isPresented: $confirmingReset) {
+        Button("기본값으로 복원", role: .destructive) { save(.standard, draft.limiting(to: included)) }
+        Button("취소", role: .cancel) {}
+      } message: {
+        Text("체크한 앱만 기본 동작으로 돌아갑니다. 나머지 앱의 규칙은 유지됩니다.")
+      }
   }
 }
 
@@ -174,6 +334,7 @@ struct AppRuleList: View {
   @RuleState private var query = ""
   @RuleState private var filter: RuleBehavior?
   @RuleState private var ascending = true
+  @RuleState private var grouping: RuleGrouping = .category
   @RuleState private var selecting = false
   @RuleState private var selection = Set<String>()
   @RuleState private var draft: RuleDraft?
@@ -217,18 +378,21 @@ struct AppRuleList: View {
     panel.directoryURL = URL(fileURLWithPath: "/Applications")
     panel.allowedContentTypes = [.application]
     panel.canChooseDirectories = false
-    panel.allowsMultipleSelection = false
-    guard panel.runModal() == .OK, let url = panel.url else { return }
-    guard let id = Bundle(url: url)?.bundleIdentifier, !id.isEmpty else {
-      appError = "이 앱의 번들 ID를 확인할 수 없습니다."
-      return
+    panel.allowsMultipleSelection = true
+    guard panel.runModal() == .OK else { return }
+    var chosen: [String: RuleApp] = [:]
+    for url in panel.urls {
+      guard let id = Bundle(url: url)?.bundleIdentifier, !id.isEmpty else {
+        appError = "번들 ID를 확인할 수 없는 앱이 있어 선택을 취소했습니다."
+        return
+      }
+      chosen[id] = RuleApp.resolve(id, chosen: url)
     }
-    let item = RuleApp.resolve(id, chosen: url)
-    edit([item])
+    edit(chosen.values.sorted(by: RuleApp.ordered))
   }
 
   private func apply(_ value: RuleBehavior, _ request: RuleDraft) {
-    guard ready else { return }
+    guard ready, !request.apps.isEmpty else { return }
     draft = nil
     reset = nil
     let adding = request.ids.contains { request.snapshot[$0] == nil }
@@ -275,11 +439,25 @@ struct AppRuleList: View {
     Menu {
       Button("다른 앱 선택…", action: chooseApp)
       Section("실행 중인 앱") {
-        let running = catalog.values.filter { $0.running && prefs.rules[$0.id] == nil }.sorted(
-          by: RuleApp.ordered)
-        if running.isEmpty { Text("추가할 앱이 없습니다") }
-        ForEach(running) { app in
-          Button(app.name + "  ·  " + app.id) { edit([app]) }
+        let groups = RuleSection.available(catalog, saved: prefs.rules)
+        if groups.isEmpty { Text("추가할 앱이 없습니다") }
+        ForEach(groups) { section in
+          Menu("\(section.id) · \(section.rows.count)") {
+            if section.rows.count > 1 {
+              Button("이 분류에서 선택…") { edit(section.rows.map(\.app)) }
+              Divider()
+            }
+            ForEach(section.families) { family in
+              if family.rows.count == 1 {
+                let app = family.rows[0].app
+                Button(app.name + "  ·  " + app.id) { edit([app]) }
+              } else {
+                Button("\(family.title) · \(family.rows.count)개 중 선택…") {
+                  edit(family.rows.map(\.app))
+                }
+              }
+            }
+          }
         }
       }
     } label: {
@@ -316,7 +494,7 @@ struct AppRuleList: View {
     HStack(spacing: 10) {
       HStack(spacing: 6) {
         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-        TextField("앱 이름 또는 번들 ID 검색", text: $query).textFieldStyle(.plain)
+        TextField("앱 이름, 분류, 번들 ID 검색", text: $query).textFieldStyle(.plain)
           .accessibilityIdentifier("gureum.rules.search")
         if !query.isEmpty {
           Button {
@@ -328,6 +506,9 @@ struct AppRuleList: View {
         }
       }.padding(.horizontal, 9).frame(height: 28)
         .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 7))
+      Picker("목록 분류", selection: $grouping) {
+        ForEach(RuleGrouping.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
+      }.labelsHidden().frame(width: 94).accessibilityIdentifier("gureum.rules.grouping")
       Picker("규칙 필터", selection: $filter) {
         Text("모든 규칙").tag(nil as RuleBehavior?)
         ForEach(RuleBehavior.allCases, id: \.self) { item in
@@ -400,6 +581,65 @@ struct AppRuleList: View {
       .accessibilityIdentifier("gureum.rules.row." + item.id)
   }
 
+  @ViewBuilder
+  private func groupAction(_ items: [SavedRule]) -> some View {
+    if selecting {
+      let ids = Set(items.map(\.id))
+      let all = ids.isSubset(of: selection)
+      Button(all ? "선택 해제" : "모두 선택") {
+        if all { selection.subtract(ids) } else { selection.formUnion(ids) }
+      }.controlSize(.small).disabled(!ready)
+    } else {
+      Button("일괄 변경…") { edit(items.map(\.app)) }
+        .controlSize(.small).disabled(!ready)
+    }
+  }
+
+  @ViewBuilder
+  private func familyRows(_ section: RuleSection) -> some View {
+    ForEach(section.families) { family in
+      if family.rows.count == 1 {
+        row(family.rows[0])
+      } else {
+        DisclosureGroup {
+          ForEach(family.rows) { item in row(item) }
+        } label: {
+          HStack {
+            Text(verbatim: family.title).fontWeight(.medium).lineLimit(1)
+            Text("\(family.rows.count)개").foregroundStyle(.secondary)
+            Spacer()
+            Text(family.summary).font(.callout).foregroundStyle(.secondary)
+            groupAction(family.rows)
+          }.frame(minHeight: 40)
+        }.padding(.horizontal, 12)
+      }
+      Divider().padding(.leading, 12)
+    }
+  }
+
+  @RuleState private var collapsed = Set<String>()
+
+  @ViewBuilder
+  private func sectionRows(_ section: RuleSection) -> some View {
+    if grouping == .name {
+      familyRows(section)
+    } else {
+      let folded = collapsed.contains(section.id)
+      HStack(spacing: 8) {
+        Button {
+          if folded { collapsed.remove(section.id) } else { collapsed.insert(section.id) }
+        } label: {
+          Image(systemName: folded ? "chevron.right" : "chevron.down").frame(width: 12)
+          Text(verbatim: section.id).fontWeight(.semibold)
+          Text("\(section.rows.count)").monospacedDigit().foregroundStyle(.secondary)
+        }.buttonStyle(.plain).accessibilityValue(folded ? "접힘" : "펼쳐짐")
+        Spacer()
+        if section.rows.count > 1 { groupAction(section.rows) }
+      }.padding(.horizontal, 12).frame(height: 34).background(.primary.opacity(0.035))
+      if !folded { familyRows(section) }
+    }
+  }
+
   private var table: some View {
     let shown = rows
     return VStack(spacing: 0) {
@@ -422,13 +662,12 @@ struct AppRuleList: View {
       } else {
         ScrollView {
           LazyVStack(spacing: 0) {
-            ForEach(shown) { item in
-              row(item)
-              if item.id != shown.last?.id { Divider().padding(.leading, 12) }
+            ForEach(RuleSection.sections(shown, by: grouping)) { section in
+              sectionRows(section)
             }
           }
         }.accessibilityIdentifier("gureum.rules.list")
-          .id(query + "/" + (filter?.rawValue ?? "*") + (ascending ? "+" : "-"))
+          .id(grouping.rawValue + query + "/" + (filter?.rawValue ?? "*") + (ascending ? "+" : "-"))
       }
     }.background(Color(nsColor: .controlBackgroundColor))
       .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -444,7 +683,7 @@ struct AppRuleList: View {
       table
       Text(
         prefs.windows
-          ? "다음 창 선택부터 적용됩니다. 같은 창의 탭과 입력 칸은 한영 상태를 공유합니다." : "자동 전환을 다시 켜면 저장된 규칙을 사용합니다."
+          ? "분류와 이름은 목록만 묶습니다. 선택한 앱에만 다음 창 선택부터 적용됩니다." : "자동 전환을 다시 켜면 저장된 규칙을 사용합니다."
       )
       .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       if perDocument {
@@ -477,8 +716,18 @@ struct AppRuleList: View {
       if filter == .standard && !prefs.rules.values.contains("standard") { filter = nil }
       refreshCatalog()
     }
-    .onChange(of: query) { _, _ in selection.removeAll() }
-    .onChange(of: filter) { _, _ in selection.removeAll() }
+    .onChange(of: grouping) { _, _ in
+      selection.removeAll()
+      collapsed.removeAll()
+    }
+    .onChange(of: query) { _, _ in
+      selection.removeAll()
+      collapsed.removeAll()
+    }
+    .onChange(of: filter) { _, _ in
+      selection.removeAll()
+      collapsed.removeAll()
+    }
     .onReceive(
       NSWorkspace.shared.notificationCenter.publisher(
         for: NSWorkspace.didLaunchApplicationNotification)
@@ -488,7 +737,7 @@ struct AppRuleList: View {
         for: NSWorkspace.didTerminateApplicationNotification)
     ) { _ in refreshCatalog() }
     .sheet(item: $draft) { request in
-      RuleEditor(draft: request) { apply($0, request) }.disabled(!ready)
+      RuleEditor(draft: request, save: apply).disabled(!ready)
     }
     .alert(
       "이 앱의 규칙을 삭제할까요?",

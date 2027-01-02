@@ -2,8 +2,8 @@ import AppKit
 import InputMethodKit
 
 // Keep these in the executable even if its bundle has already been replaced.
-private let previewVersion = "1.13.3-preview.20"
-private let previewBuild = "113.3.20"
+private let previewVersion = "1.13.3-preview.21"
+private let previewBuild = "113.3.21"
 
 // InputMethodKit dispatches menu selectors to the active input controller.
 // Keep the menu in sync even if a client asks for a new copy between events.
@@ -197,6 +197,23 @@ if CommandLine.arguments.dropFirst().elementsEqual(["--self-test"]) {
   JumpControl.selfTest()
   let testSuite = "org.gureum.probe." + UUID().uuidString
   Configuration.shared = Configuration(suiteName: testSuite)!
+  // Switching delegates must still work when a registered default avoids a write.
+  let probe = GureumComposer()
+  let settings = Configuration.shared
+  let lastRoman = ConfigurationName.lastRomanInputMode
+  let lastHangul = ConfigurationName.lastHangulInputMode
+  probe.inputMode = ko
+  precondition(probe.delegate is HangulComposer)
+  probe.inputMode = en
+  precondition(probe.delegate is RomanComposer)
+  let domain = settings.persistentDomain(forName: testSuite)
+  precondition(domain?[lastRoman] == nil && domain?[lastHangul] == nil)
+  settings.set("test.other", forKey: lastHangul)
+  settings.set("test.other", forKey: lastRoman)
+  probe.inputMode = ko
+  probe.inputMode = en
+  precondition(settings.string(forKey: lastHangul) == ko && settings.string(forKey: lastRoman) == en)
+  print("Preview unchanged and externally changed layout settings OK")
   let composer = HangulComposer(type: .han2)
   let typed = "gks".utf8.allSatisfy { composer.inputContext.process(UInt32($0)) }
   let valid =

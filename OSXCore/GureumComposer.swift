@@ -159,7 +159,14 @@ extension GureumComposer {
       if let romanComposerType = RomanComposer.ComposerType(inputMode: newValue) {
         romanComposer = romanComposer(by: romanComposerType)
         delegate = romanComposer
-        Configuration.shared.lastRomanInputMode = newValue
+        #if GUREUM_PREVIEW
+          // Re-read the effective preference. The composer above always switches.
+          if Configuration.shared.string(forKey: ConfigurationName.lastRomanInputMode) != newValue {
+            Configuration.shared.lastRomanInputMode = newValue
+          }
+        #else
+          Configuration.shared.lastRomanInputMode = newValue
+        #endif
       } else {
         guard let keyboardIdentifier = GureumInputSource(rawValue: newValue)?.keyboardIdentifier
         else {
@@ -171,7 +178,15 @@ extension GureumComposer {
         delegate = hangulComposer
         // 단축키 지원을 위해 마지막 자판을 기억
         hangulComposer.setKeyboard(identifier: keyboardIdentifier)
-        Configuration.shared.lastHangulInputMode = newValue
+        #if GUREUM_PREVIEW
+          // Re-read the effective preference. The composer above always switches.
+          if Configuration.shared.string(forKey: ConfigurationName.lastHangulInputMode) != newValue
+          {
+            Configuration.shared.lastHangulInputMode = newValue
+          }
+        #else
+          Configuration.shared.lastHangulInputMode = newValue
+        #endif
       }
 
       _inputMode = newValue
