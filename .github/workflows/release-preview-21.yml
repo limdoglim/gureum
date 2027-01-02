@@ -21,7 +21,7 @@ jobs:
         run: |
           set -euo pipefail
           repo="repos/$GH_REPO"
-          [[ "$(gh api "$repo/branches/feature%2Fime-stability" --jq .commit.sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "$repo/branches/feature%2Fime-stability" --jq .commit.sha)" == "$GITHUB_SHA" ]] || exit 1
           for workflow in ci.yaml installed-preview.yml window-tests.yml; do
             url="$repo/actions/workflows/$workflow/runs?event=push&branch=feature%2Fime-stability&head_sha=$GITHUB_SHA"
             run=$(gh api "$url" --jq '.workflow_runs[0]')
@@ -34,7 +34,7 @@ jobs:
           cd packages
           archives=(GureumPreview-1.13.3-preview.21-{arm64,developer-arm64}.zip)
           for file in "${archives[@]}"; do
-            [[ -f "$file" && ! -L "$file" ]]
+            [[ -f "$file" && ! -L "$file" ]] || exit 1
             unzip -tq "$file"
           done
           printf '\n### SHA-256\n\n' >> ../notes.md
