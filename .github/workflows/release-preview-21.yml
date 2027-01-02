@@ -6,10 +6,10 @@ permissions: {}
 concurrency: release-preview-21
 jobs:
   comparison:
-    if: github.repository == 'limdoglim/gureum' && github.actor == 'limdoglim' && github.event.created
+    if: github.repository == 'limdoglim/gureum' && github.actor == 'limdoglim' && github.event.before == 'ee71ba91d0f7b27c71eec2c32392032559414c54'
     permissions:
       contents: read
-    runs-on: macos-26
+    runs-on: macos-latest
     timeout-minutes: 18
     steps:
       - name: Check out the two immutable source revisions
@@ -63,7 +63,7 @@ jobs:
           retention-days: 7
   publish:
     needs: comparison
-    if: github.repository == 'limdoglim/gureum' && github.actor == 'limdoglim' && github.event.created
+    if: github.repository == 'limdoglim/gureum' && github.actor == 'limdoglim' && github.event.before == 'ee71ba91d0f7b27c71eec2c32392032559414c54'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
