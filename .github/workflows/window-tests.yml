@@ -55,3 +55,19 @@ jobs:
           for file in OSXCore/{WindowModes,WindowModePolicy,WindowModeMenu,FrontWindow,InputController,InputReceiver}.swift; do
             swift format format "$file" | diff -u "$file" - || true
           done
+      - name: Verify grouped rules
+        id: rules
+        if: runner.arch == 'ARM64'
+        run: |
+          bash IntegrationTests/RuleList/run.sh
+          if grep -qx 'version=1[.]13[.]3-preview[.]21' tools/distribution/package.sh; then
+            echo 'preview21=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: steps.rules.outputs.preview21 == 'true'
+        with:
+          name: preview-21-arm64
+          path: ${{ runner.temp }}/out/GureumPreview-1.13.3-preview.21-*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

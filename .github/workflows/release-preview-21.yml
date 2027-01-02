@@ -1,0 +1,44 @@
+name: Publish verified Preview 21
+on:
+  push:
+    branches: [release/v1.13.3-preview.21]
+permissions: {}
+concurrency: release-preview-21
+jobs:
+  publish:
+    if: github.repository == 'limdoglim/gureum' && github.actor == 'limdoglim' && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Reuse the tested Apple Silicon packages from the same merged commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GH_REPO"
+          [[ "$(gh api "$repo/branches/feature%2Fime-stability" --jq .commit.sha)" == "$GITHUB_SHA" ]]
+          for workflow in ci.yaml installed-preview.yml window-tests.yml; do
+            url="$repo/actions/workflows/$workflow/runs?event=push&branch=feature%2Fime-stability&head_sha=$GITHUB_SHA"
+            run=$(gh api "$url" --jq '.workflow_runs[0]')
+            jq -e --arg sha "$GITHUB_SHA" '.head_sha == $sha and .conclusion == "success" and .head_branch == "feature/ime-stability"' <<< "$run"
+          done
+          # The last check above is window-tests.yml, which produced the archives.
+          gh run download "$(jq -r .id <<< "$run")" --name preview-21-arm64 --dir packages
+          gh api -H 'Accept: application/vnd.github.raw+json' "$repo/contents/docs/preview-21/RELEASE.md?ref=$GITHUB_SHA" > notes.md
+          grep -q '113.3.21' notes.md
+          cd packages
+          archives=(GureumPreview-1.13.3-preview.21-{arm64,developer-arm64}.zip)
+          for file in "${archives[@]}"; do
+            [[ -f "$file" && ! -L "$file" ]]
+            unzip -tq "$file"
+          done
+          printf '\n### SHA-256\n\n' >> ../notes.md
+          sha256sum "${archives[@]}" | sed 's/^/    /' >> ../notes.md
+          gh release create v1.13.3-preview.21 --target "$GITHUB_SHA" \
+            --prerelease --latest=false --title '구름 미리보기 21 · 앱별 규칙 정리와 자판 전환' \
+            --notes-file ../notes.md "${archives[@]}"
