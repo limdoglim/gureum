@@ -5,7 +5,64 @@ on:
 permissions: {}
 concurrency: release-preview-21
 jobs:
+  comparison:
+    if: github.repository == 'limdoglim/gureum' && github.actor == 'limdoglim' && github.event.created
+    permissions:
+      contents: read
+    runs-on: macos-26
+    timeout-minutes: 18
+    steps:
+      - name: Check out the two immutable source revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin https://github.com/limdoglim/gureum.git
+          git fetch --no-tags --depth=1 origin b2c275a7818c3360bd73a26837c0f8bc4c86545f
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "b2c275a7818c3360bd73a26837c0f8bc4c86545f"
+          test "$(uname -m)" = arm64
+          git fetch --no-tags --depth=1 origin c23cdefda280a99ba1f88389eff7fb7db2656d03
+          mkdir "$RUNNER_TEMP/old"
+          git archive FETCH_HEAD OSXCore | tar -xf - -C "$RUNNER_TEMP/old"
+          sw_vers
+          swift --version
+      - name: Verify the foreground process and window IDs in two regular applications
+        shell: bash
+        run: bash tools/window-session/run.sh --test-session
+      - name: Build and verify the Apple Silicon preview after extraction
+        if: runner.arch == 'ARM64'
+        shell: bash
+        run: bash tools/distribution/package.sh "$RUNNER_TEMP/deps" "$RUNNER_TEMP/out"
+      - name: Test foreground windows and compare both input engines
+        shell: bash
+        run: bash tools/window-check/compare.sh "$RUNNER_TEMP/deps" "$RUNNER_TEMP/old/OSXCore"
+      - name: Report formatting differences
+        if: always()
+        shell: bash
+        run: |
+          for file in OSXCore/{WindowModes,WindowModePolicy,WindowModeMenu,FrontWindow,InputController,InputReceiver}.swift; do
+            swift format format "$file" | diff -u "$file" - || true
+          done
+      - name: Verify grouped rules
+        id: rules
+        if: runner.arch == 'ARM64'
+        run: |
+          bash IntegrationTests/RuleList/run.sh
+          if grep -qx 'version=1[.]13[.]3-preview[.]21' tools/distribution/package.sh; then
+            echo 'preview21=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.rules.outputs.preview21 == 'true'
+        with:
+          archive: true
+          name: preview-21-arm64
+          path: ${{ runner.temp }}/out/GureumPreview-1.13.3-preview.21-*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
   publish:
+    needs: comparison
     if: github.repository == 'limdoglim/gureum' && github.actor == 'limdoglim' && github.event.created
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -21,15 +78,16 @@ jobs:
         run: |
           set -euo pipefail
           repo="repos/$GH_REPO"
-          [[ "$(gh api "$repo/branches/feature%2Fime-stability" --jq .commit.sha)" == "$GITHUB_SHA" ]] || exit 1
-          for workflow in ci.yaml installed-preview.yml window-tests.yml; do
-            url="$repo/actions/workflows/$workflow/runs?event=push&branch=feature%2Fime-stability&head_sha=$GITHUB_SHA"
-            run=$(gh api "$url" --jq '.workflow_runs[0]')
-            jq -e --arg sha "$GITHUB_SHA" '.head_sha == $sha and .conclusion == "success" and .head_branch == "feature/ime-stability"' <<< "$run"
+          [[ "$(gh api "$repo/git/ref/heads/feature/ime-stability" --jq .object.sha)" == "b2c275a7818c3360bd73a26837c0f8bc4c86545f" ]] || exit 1
+          for workflow in 53268723684 53268723618; do
+            url="$repo/actions/runs/$workflow"
+            run=$(gh api "$url")
+            jq -e --arg sha "b2c275a7818c3360bd73a26837c0f8bc4c86545f" '.head_sha == $sha and .conclusion == "success" and .head_branch == "feature/ime-stability"' <<< "$run"
           done
-          # The last check above is window-tests.yml, which produced the archives.
-          gh run download "$(jq -r .id <<< "$run")" --name preview-21-arm64 --dir packages
-          gh api -H 'Accept: application/vnd.github.raw+json' "$repo/contents/docs/preview-21/RELEASE.md?ref=$GITHUB_SHA" > notes.md
+          # Confirm the Intel counterpart completed for this revision.
+          gh api "$repo/actions/runs/53268723633/jobs" | jq -e 'any(.jobs[]; .name == "comparison (macos-26-intel)" and .head_sha == "b2c275a7818c3360bd73a26837c0f8bc4c86545f" and .conclusion == "success")'
+          gh run download "$GITHUB_RUN_ID" --name preview-21-arm64 --dir packages
+          gh api -H 'Accept: application/vnd.github.raw+json' "$repo/contents/docs/preview-21/RELEASE.md?ref=b2c275a7818c3360bd73a26837c0f8bc4c86545f" > notes.md
           grep -q '113.3.21' notes.md
           cd packages
           archives=(GureumPreview-1.13.3-preview.21-{arm64,developer-arm64}.zip)
@@ -39,6 +97,6 @@ jobs:
           done
           printf '\n### SHA-256\n\n' >> ../notes.md
           sha256sum "${archives[@]}" | sed 's/^/    /' >> ../notes.md
-          gh release create v1.13.3-preview.21 --target "$GITHUB_SHA" \
+          gh release create v1.13.3-preview.21 --target "b2c275a7818c3360bd73a26837c0f8bc4c86545f" \
             --prerelease --latest=false --title '구름 미리보기 21 · 앱별 규칙 정리와 자판 전환' \
             --notes-file ../notes.md "${archives[@]}"
